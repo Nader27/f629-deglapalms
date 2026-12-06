@@ -474,4 +474,78 @@ export class SupabaseService {
         const { error } = await this.client.from('gate_cards').delete().eq('id', id);
         if (error) throw error;
     }
+
+    // --- Real-time Subscriptions ---
+    /**
+     * Subscribe to changes in visitor invitations (for admin).
+     * Returns a Supabase RealtimeChannel subscription.
+     */
+    subscribeToVisitorInvitations() {
+        return this.client
+            .channel('visitor_invitations_changes')
+            .on(
+                'postgres_changes',
+                {
+                    event: '*',
+                    schema: 'public',
+                    table: 'visitor_invitations',
+                },
+                (payload) => {
+                    console.log('Visitor invitation change:', payload);
+                }
+            )
+            .subscribe();
+    }
+
+    /**
+     * Subscribe to new approval requests (pending invitations).
+     * Useful for admin notifications.
+     */
+    subscribeToApprovalRequests() {
+        return this.client
+            .channel('approval_requests_changes')
+            .on(
+                'postgres_changes',
+                {
+                    event: 'INSERT',
+                    schema: 'public',
+                    table: 'visitor_invitations',
+                    filter: 'status=eq.pending',
+                },
+                (payload) => {
+                    console.log('New approval request:', payload);
+                }
+            )
+            .subscribe();
+    }
+
+    /**
+     * Subscribe to gate access logs (real-time access events).
+     */
+    subscribeToGateAccessLogs(gateId?: string) {
+        const channel = this.client
+            .channel('gate_access_logs_changes')
+            .on(
+                'postgres_changes',
+                {
+                    event: 'INSERT',
+                    schema: 'public',
+                    table: 'gate_access_logs',
+                    filter: gateId ? `gate_id=eq.${gateId}` : undefined,
+                },
+                (payload) => {
+                    console.log('Gate access log:', payload);
+                }
+            )
+            .subscribe();
+        return channel;
+    }
+
+    /**
+     * Unsubscribe from a real-time channel.
+     */
+    unsubscribe(channel: any) {
+        return this.client.removeChannel(channel);
+    }
 }
+
