@@ -62,7 +62,17 @@ import { PaymentCollection, collectionColor, collectionName, collectionStatuses 
             </div>
           }
         </div>
-        <div class="bg-slate-800 rounded-xl p-4 border border-slate-700 flex flex-wrap items-center gap-3 text-xs">
+        <button type="button" (click)="showVisitorRequest.set(true)"
+          class="text-left bg-slate-800 rounded-xl p-4 border border-slate-700 hover:border-purple-500 transition">
+          <p class="text-slate-400 text-xs uppercase">{{ t.t('visitor.create_invitation') }}</p>
+          <p class="text-2xl font-bold">👤</p>
+          <p class="text-purple-400 text-xs mt-1">{{ t.t('requestVisitorAccess') }} →</p>
+        </button>
+      </section>
+
+      <!-- Visitor Request Section -->
+      <section class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+        <div class="bg-slate-800 rounded-xl p-4 border border-slate-700 flex flex-wrap items-center gap-3 text-xs sm:col-span-3">
           <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-sky-700 inline-block"></span> {{ t.t('ownerOccupied') }}</span>
           <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-violet-700 inline-block"></span> {{ t.t('rented') }}</span>
           <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-slate-700 inline-block"></span> {{ t.t('noInfo') }}</span>
@@ -185,6 +195,58 @@ import { PaymentCollection, collectionColor, collectionName, collectionStatuses 
         </div>
       </div>
     }
+
+    @if (showVisitorRequest()) {
+      <div class="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" [attr.dir]="t.dir()" (click)="closeVisitorRequest()">
+        <div class="bg-slate-800 border border-slate-700 rounded-xl p-5 w-full max-w-md" (click)="$event.stopPropagation()">
+          <h2 class="text-lg font-bold text-white mb-4">{{ t.t('visitor.create_invitation') }}</h2>
+          <div class="space-y-4">
+            <!-- Visitor Name -->
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">{{ t.t('visitor.visitor_name') }}</label>
+              <input [(ngModel)]="visitorForm.visitor_name" class="w-full rounded-lg bg-slate-900 border border-slate-600 text-white px-3 py-2" [placeholder]="t.t('visitor.visitor_name')" />
+            </div>
+            <!-- Gate Selection -->
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">{{ t.t('visitor.select_gate') }}</label>
+              <select [(ngModel)]="visitorForm.gate_id" class="w-full rounded-lg bg-slate-900 border border-slate-600 text-white px-3 py-2">
+                <option value="">{{ t.t('selectOption') }}</option>
+                <option value="613bc93a-4c52-43fe-84d1-86f90bccf2a9">{{ t.t('frontGate') }}</option>
+                <option value="018d7e29-4402-4ded-86f5-b5ca2a5052cf">{{ t.t('backGate') }}</option>
+              </select>
+            </div>
+            <!-- Valid From -->
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">{{ t.t('visitor.date_from') }}</label>
+              <input type="date" [(ngModel)]="visitorForm.date_from" class="w-full rounded-lg bg-slate-900 border border-slate-600 text-white px-3 py-2" />
+            </div>
+            <!-- Valid Until -->
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">{{ t.t('visitor.date_to') }}</label>
+              <input type="date" [(ngModel)]="visitorForm.date_to" class="w-full rounded-lg bg-slate-900 border border-slate-600 text-white px-3 py-2" />
+            </div>
+            <!-- Max Entries -->
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">{{ t.t('visitor.max_entries') }}</label>
+              <input type="number" [(ngModel)]="visitorForm.max_entries" min="1" class="w-full rounded-lg bg-slate-900 border border-slate-600 text-white px-3 py-2" />
+            </div>
+          </div>
+          @if (visitorRequestMessage()) {
+            <p class="text-emerald-400 text-sm mt-3">{{ visitorRequestMessage() }}</p>
+          }
+          @if (visitorRequestError()) {
+            <p class="text-red-400 text-sm mt-3">{{ visitorRequestError() }}</p>
+          }
+          <div class="flex justify-end gap-3 mt-6">
+            <button type="button" (click)="closeVisitorRequest()" class="px-4 py-2 rounded-lg border border-slate-600 text-slate-300 text-sm">{{ t.t('close') }}</button>
+            <button type="button" (click)="submitVisitorRequest()" [disabled]="visitorRequestSaving()"
+              class="px-4 py-2 rounded-lg bg-purple-600 text-white text-sm disabled:opacity-50">
+              {{ visitorRequestSaving() ? t.t('saving') : t.t('submitForReview') }}
+            </button>
+          </div>
+        </div>
+      </div>
+    }
   `,
 })
 export class ResidentComponent implements OnInit {
@@ -196,11 +258,22 @@ export class ResidentComponent implements OnInit {
   gateCards = signal<GateCard[]>([]);
   settings = signal<AppSettings>(DEFAULT_SETTINGS);
   showTransactions = signal(false);
+  showVisitorRequest = signal(false);
   editing = signal<Apartment | null>(null);
   infoForm: ResidentInfoApproval = { apt_number: '', is_rented: false };
+  visitorForm = {
+    visitor_name: '',
+    gate_id: '',
+    date_from: '',
+    date_to: '',
+    max_entries: 1,
+  };
   requestSaving = signal(false);
   requestMessage = signal('');
   requestError = signal('');
+  visitorRequestSaving = signal(false);
+  visitorRequestMessage = signal('');
+  visitorRequestError = signal('');
 
   progress = computed(() => {
     const list = this.apartments();
@@ -296,6 +369,64 @@ export class ResidentComponent implements OnInit {
     const merged = layout.map(slot => savedByNumber.get(slot.apt_number) ?? slot);
     this.apartments.set(merged);
     this.loading.set(false);
+  }
+
+  openVisitorRequest() {
+    this.showVisitorRequest.set(true);
+    this.visitorForm = {
+      visitor_name: '',
+      gate_id: '',
+      date_from: '',
+      date_to: '',
+      max_entries: 1,
+    };
+    this.visitorRequestMessage.set('');
+    this.visitorRequestError.set('');
+  }
+
+  closeVisitorRequest() {
+    this.showVisitorRequest.set(false);
+  }
+
+  async submitVisitorRequest() {
+    this.visitorRequestSaving.set(true);
+    this.visitorRequestMessage.set('');
+    this.visitorRequestError.set('');
+    
+    if (!this.visitorForm.visitor_name || !this.visitorForm.gate_id || !this.visitorForm.date_from || !this.visitorForm.date_to) {
+      this.visitorRequestError.set(this.t.t('validationRequired'));
+      this.visitorRequestSaving.set(false);
+      return;
+    }
+
+    try {
+      // Get the apartment number from the first apartment (resident's own apartment)
+      const apartment = this.apartments()[0];
+      if (!apartment) {
+        this.visitorRequestError.set(this.t.t('apartmentNotFound'));
+        this.visitorRequestSaving.set(false);
+        return;
+      }
+
+      await this.supabase.createVisitorInvitation({
+        apartment_number: parseInt(apartment.apt_number, 10),
+        visitor_name: this.visitorForm.visitor_name,
+        gate_id: this.visitorForm.gate_id,
+        date_from: this.visitorForm.date_from,
+        date_to: this.visitorForm.date_to,
+        max_entries: this.visitorForm.max_entries,
+      });
+      
+      this.visitorRequestMessage.set(this.t.t('visitor.request_sent'));
+      setTimeout(() => {
+        this.closeVisitorRequest();
+      }, 2000);
+    } catch (error) {
+      console.error('Failed to submit visitor request:', error);
+      this.visitorRequestError.set(this.t.t('requestFailed'));
+    } finally {
+      this.visitorRequestSaving.set(false);
+    }
   }
 }
 

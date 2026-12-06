@@ -104,6 +104,13 @@ const STRINGS: Record<Lang, Record<string, string>> = {
         'gate.request_access': 'Request Access',
         'gate.whatsapp_support': 'WhatsApp Support',
         'gate.qr_scan': 'Scan QR Code on Gate',
+        // Home Page - Visitor Access
+        'requestVisitorAccess': 'Request visitor access',
+        'selectOption': '-- Select --',
+        'frontGate': 'Front Gate',
+        'backGate': 'Back Gate',
+        'validationRequired': 'Please fill in all required fields',
+        'apartmentNotFound': 'Apartment information not found',
         // Visitor Management
         'visitor.request_sent': 'Request sent for admin approval',
         'visitor.approved': 'Invitation Approved',
@@ -360,6 +367,13 @@ const STRINGS: Record<Lang, Record<string, string>> = {
         'visitor.success': 'نجح',
         'visitor.failed': 'فشل',
         'visitor.reason': 'السبب',
+        // Home Page - Visitor Access
+        'requestVisitorAccess': 'طلب دخول زائر',
+        'selectOption': '-- اختر --',
+        'frontGate': 'البوابة الأمامية',
+        'backGate': 'البوابة الخلفية',
+        'validationRequired': 'يرجى ملء جميع الحقول المطلوبة',
+        'apartmentNotFound': 'معلومات الشقة غير متوفرة',
         // Admin
         'admin.qr_codes': 'أكواد QR',
         'admin.print': 'طباعة',
