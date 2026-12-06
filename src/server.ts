@@ -6,6 +6,7 @@ import {
 } from '@angular/ssr/node';
 import express from 'express';
 import { join } from 'node:path';
+import { gateAccessService } from './server/gate-access.service';
 
 const browserDistFolder = join(import.meta.dirname, '../browser');
 
@@ -198,13 +199,18 @@ app.post('/api/visitor-invitations/:id/decline', async (req, res): Promise<void>
 
 /**
  * POST /api/gate-access
- * Attempt gate access with PIN code
+ * Attempt gate access with PIN code (SERVER-SIDE SECURE ENDPOINT)
+ * - Frontend sends only PIN and gate_id
+ * - Backend validates PIN against database
+ * - Backend calls webhook to device (kept secure on backend)
+ * - Frontend never sees device webhook URLs
+ *
  * Body: { gate_id, pin_code }
  */
 app.post('/api/gate-access', async (req, res): Promise<void> => {
   try {
     const { gate_id, pin_code } = req.body;
-    const ipAddress = req.ip;
+    const ipAddress = req.ip || 'unknown';
 
     // Validate required fields
     if (!gate_id || !pin_code) {
@@ -215,7 +221,7 @@ app.post('/api/gate-access', async (req, res): Promise<void> => {
       return;
     }
 
-    // Validate gate ID
+    // Validate gate ID format
     if (gate_id !== FRONT_GATE_ID && gate_id !== BACK_GATE_ID) {
       res.status(400).json({
         success: false,
@@ -224,29 +230,31 @@ app.post('/api/gate-access', async (req, res): Promise<void> => {
       return;
     }
 
-    // Validate PIN format
-    if (!/^\d{6}$/.test(pin_code)) {
-      res.status(400).json({
-        success: false,
-        error: 'PIN must be exactly 6 digits'
-      });
-      return;
-    }
-
-    // In real implementation: const result = await gateAccess.attemptAccess(gate_id, pin_code, ipAddress);
-    // For now, mock response
-    const mockSuccess = pin_code === '123456'; // Mock PIN for testing
-    
-    res.status(mockSuccess ? 200 : 403).json({
-      success: mockSuccess,
-      data: mockSuccess ? {
-        gateId: gate_id,
-        gateName: gate_id === FRONT_GATE_ID ? 'Front Gate' : 'Back Gate',
-        accessGranted: true,
-        message: 'Gate opening...'
-      } : undefined,
-      error: !mockSuccess ? 'Invalid PIN' : undefined
+    // Call backend gate access service (handles all validation and webhook)
+    const result = await gateAccessService.attemptAccess({
+      gate_id,
+      pin_code,
+      ip_address: ipAddress
     });
+
+    // Return result to frontend (without exposing webhook details)
+    if (result.success) {
+      res.status(200).json({
+        success: true,
+        data: {
+          gateId: result.gateId,
+          gateName: result.gateName,
+          accessGranted: true,
+          message: result.message
+        }
+      });
+    } else {
+      res.status(403).json({
+        success: false,
+        errorCode: result.errorCode,
+        error: result.error
+      });
+    }
   } catch (error) {
     console.error('Error attempting gate access:', error);
     res.status(500).json({
