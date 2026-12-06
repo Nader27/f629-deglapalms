@@ -13,6 +13,7 @@ import {
   parseGateCardHolder,
 } from '../../models/building';
 import { SupabaseService } from '../../services/supabase.service';
+import { environment } from '../../../environments/environment';
 
 export type GateCardImportRow = Pick<GateCard, 'card_id' | 'apt_number'> & { staff_role: StaffRole | null; is_blocked: boolean };
 
@@ -188,6 +189,24 @@ export function matchesApartmentFilter(card: GateCard, filter: string): boolean 
             <p class="text-xs text-slate-500 mt-1">Select a card above or enter a card number when adding one.</p>
           </div>
           <app-rfid-fob-preview [cardId]="previewCardId()" />
+        </div>
+        <div class="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <h3 class="font-semibold text-slate-800 mb-1">Gate keypad instructions</h3>
+          <p class="text-xs text-slate-500 mb-3">Type these codes on the gate keypad. {{ previewCardId() ? 'Card ' + previewCardId() + ' is used below.' : 'Select a card above to fill in the card number.' }}</p>
+          <dl class="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+            <div>
+              <dt class="text-xs text-slate-500">Open gate</dt>
+              <dd class="font-mono text-slate-800 break-all">{{ openGateCode }}</dd>
+            </div>
+            <div>
+              <dt class="text-xs text-slate-500">Add card</dt>
+              <dd class="font-mono text-slate-800 break-all">{{ addCardCode() }}</dd>
+            </div>
+            <div>
+              <dt class="text-xs text-slate-500">Remove card</dt>
+              <dd class="font-mono text-slate-800 break-all">{{ removeCardCode() }}</dd>
+            </div>
+          </dl>
         </div>
         <button (click)="openAddCardModal()" class="mt-5 rounded-lg bg-indigo-600 text-white px-4 py-2 text-sm hover:bg-indigo-500">
           Add RFID Card
@@ -424,6 +443,10 @@ export class ManageGateCardsComponent implements OnInit {
   previewCardId = computed(() => this.selectedCardFilter()
     || this.selectedExistingCardId()
     || this.manualCardId());
+
+  readonly openGateCode = `${environment.pin}#`;
+  addCardCode = computed(() => `*${environment.admin_pin}#*04#*${this.previewCardId() || '0000000000'}#`);
+  removeCardCode = computed(() => `*${environment.admin_pin}#*07#*${this.previewCardId() || '0000000000'}#`);
 
   filteredCards = computed(() => {
     const term = this.searchTerm().trim().toLowerCase();
