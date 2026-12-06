@@ -4,6 +4,8 @@ import { writeFileSync } from 'node:fs';
 // (set these as Environment Variables in your Vercel/Netlify project settings).
 const supabaseUrl = process.env['SUPABASE_URL'];
 const supabaseKey = process.env['SUPABASE_KEY'];
+const adminPin = process.env['ADMIN_PIN'] ?? '';
+const pin = process.env['PIN'] ?? '';
 
 if (!supabaseUrl || !supabaseKey) {
     console.warn('[set-env] SUPABASE_URL / SUPABASE_KEY not set — keeping existing src/environments/environment.ts.');
@@ -14,6 +16,8 @@ const content = `export const environment = {
   production: true,
   supabaseUrl: '${supabaseUrl}',
   supabaseKey: '${supabaseKey}',
+  admin_pin: '${adminPin}',
+  pin: '${pin}',
 };
 `;
 
