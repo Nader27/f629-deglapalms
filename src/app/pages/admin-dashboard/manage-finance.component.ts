@@ -17,9 +17,8 @@ import { nextUnpaidCollection } from '../../models/payments';
       <header class="flex flex-wrap items-center justify-between gap-4 mb-6">
         <h1 class="text-2xl font-bold text-slate-800">Building Box — Finance</h1>
         <nav class="flex gap-3">
+          <a routerLink="/" class="px-4 py-2 rounded-lg bg-white border border-slate-300 text-sm hover:bg-slate-50 flex items-center gap-2">🏠 View Public Page</a>
           <a routerLink="/admin/residents" class="px-4 py-2 rounded-lg bg-slate-800 text-white text-sm hover:bg-slate-700">← Residents</a>
-          <a routerLink="/" class="px-4 py-2 rounded-lg bg-white border border-slate-300 text-sm hover:bg-slate-50">View Public Page</a>
-          <a routerLink="/admin/gate-cards" class="px-4 py-2 rounded-lg bg-indigo-700 text-white text-sm hover:bg-indigo-600">Gate Cards →</a>
         </nav>
       </header>
 

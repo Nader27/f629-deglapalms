@@ -150,9 +150,8 @@ export function matchesApartmentFilter(card: GateCard, filter: string): boolean 
           <p class="text-slate-500 text-sm">Assign RFID cards to apartments or building staff (security / admin)</p>
         </div>
         <nav class="flex gap-2">
+          <a routerLink="/" class="px-4 py-2 rounded-lg bg-white border border-slate-300 text-sm hover:bg-slate-50 flex items-center gap-2">🏠 View Public Page</a>
           <a routerLink="/admin/residents" class="px-4 py-2 rounded-lg bg-slate-800 text-white text-sm hover:bg-slate-700">← Residents</a>
-          <a routerLink="/admin/finance" class="px-4 py-2 rounded-lg bg-white border border-slate-300 text-sm hover:bg-slate-50">Finance →</a>
-          <a routerLink="/" class="px-4 py-2 rounded-lg bg-white border border-slate-300 text-sm hover:bg-slate-50">Public Page</a>
         </nav>
       </header>
 
