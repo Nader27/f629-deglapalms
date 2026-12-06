@@ -412,7 +412,7 @@ export class ResidentComponent implements OnInit {
         }
       );
     } else {
-      console.log('[ResidentComponent] No existing resident session found');
+      console.log('[ResidentComponent] ℹ️ No existing resident session - ready to create one when visitor request submitted');
     }
   }
 
@@ -544,13 +544,15 @@ export class ResidentComponent implements OnInit {
       // Store resident session for receiving approval/rejection notifications
       // This creates a persistent session that allows residents to receive real-time updates
       const sessionId = this.notifications.storeResidentSession(this.visitorForm.apartment_number);
-      console.log('[ResidentComponent] ✅ Resident session stored with ID:', sessionId);
+      console.log('[ResidentComponent] ✅ Resident session created for apartment', this.visitorForm.apartment_number);
+      console.log('[ResidentComponent] 📱 Session will persist until browser tab closes');
+      console.log('[ResidentComponent] 🔔 You will receive a browser notification when request is approved/rejected');
       
       // Subscribe to updates on this apartment's visitor invitations
       this.notifications.subscribeToResidentUpdates(
         this.visitorForm.apartment_number,
         (invitation) => {
-          console.log('[ResidentComponent] Invitation update received:', invitation);
+          console.log('[ResidentComponent] 📲 Invitation update received:', invitation);
           this.residentSessionActive.set(true);
         }
       );
