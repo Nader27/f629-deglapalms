@@ -188,7 +188,34 @@ export function matchesApartmentFilter(card: GateCard, filter: string): boolean 
             <h2 class="font-semibold text-slate-800">Card preview</h2>
             <p class="text-xs text-slate-500 mt-1">Select a card above or enter a card number when adding one.</p>
           </div>
-          <app-rfid-fob-preview [cardId]="previewCardId()" />
+          <div class="flex flex-col items-end gap-2">
+            <app-rfid-fob-preview [cardId]="previewCardId()" />
+            @if (previewCardId() && selectedCard(); as card) {
+              <div class="flex gap-2">
+                @if (card.is_blocked) {
+                  <button (click)="setBlocked(card, false)" [disabled]="saving()"
+                    class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 disabled:opacity-50">
+                    ✓ Unblock
+                  </button>
+                } @else {
+                  <button (click)="openAssignmentModal(card)" [disabled]="saving()"
+                    class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-500 disabled:opacity-50">
+                    {{ isAssigned(card) ? '↻ Reassign' : '+ Assign' }}
+                  </button>
+                  @if (isAssigned(card)) {
+                    <button (click)="unassignCard(card)" [disabled]="saving()"
+                      class="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-500 disabled:opacity-50">
+                      ✕ Unassign
+                    </button>
+                  }
+                  <button (click)="setBlocked(card, true)" [disabled]="saving()"
+                    class="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-500 disabled:opacity-50">
+                    🔒 Block
+                  </button>
+                }
+              </div>
+            }
+          </div>
         </div>
         <div class="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4">
           <h3 class="font-semibold text-slate-800 mb-1">Gate keypad instructions</h3>
@@ -257,7 +284,6 @@ export function matchesApartmentFilter(card: GateCard, filter: string): boolean 
                   <th class="text-left px-4 py-3">Holder</th>
                   <th class="text-left px-4 py-3">Status</th>
                   <th class="text-left px-4 py-3">Assigned</th>
-                  <th class="text-right px-4 py-3">Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -281,33 +307,6 @@ export function matchesApartmentFilter(card: GateCard, filter: string): boolean 
                       }
                     </td>
                     <td class="px-4 py-3 text-slate-500">{{ card.created_at ? formatDate(card.created_at) : '—' }}</td>
-                    <td class="px-4 py-3 text-right whitespace-nowrap">
-                      @if (card.is_blocked) {
-                        <button (click)="setBlocked(card, false)" [disabled]="saving() || removingId() === card.id"
-                          class="text-emerald-600 hover:underline text-xs disabled:opacity-50">
-                          Unblock
-                        </button>
-                      } @else {
-                        <button (click)="openAssignmentModal(card)" [disabled]="saving() || removingId() === card.id"
-                          class="text-indigo-600 hover:underline text-xs disabled:opacity-50">
-                          {{ isAssigned(card) ? 'Reassign' : 'Assign' }}
-                        </button>
-                        @if (isAssigned(card)) {
-                          <button (click)="unassignCard(card)" [disabled]="saving() || removingId() === card.id"
-                            class="ml-3 text-amber-600 hover:underline text-xs disabled:opacity-50">
-                            Unassign
-                          </button>
-                        }
-                        <button (click)="setBlocked(card, true)" [disabled]="saving() || removingId() === card.id"
-                          class="ml-3 text-red-700 hover:underline text-xs font-semibold disabled:opacity-50">
-                          Block
-                        </button>
-                      }
-                      <button (click)="removeCard(card)" [disabled]="removingId() === card.id"
-                        class="ml-3 text-red-600 hover:underline text-xs disabled:opacity-50">
-                        {{ removingId() === card.id ? 'Removing…' : 'Remove' }}
-                      </button>
-                    </td>
                   </tr>
                 }
               </tbody>
@@ -320,31 +319,19 @@ export function matchesApartmentFilter(card: GateCard, filter: string): boolean 
         <div class="fixed inset-0 z-10 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="add-card-title">
           <section class="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl">
             <div class="flex items-center justify-between gap-4 mb-4">
-              <h2 id="add-card-title" class="font-semibold text-slate-800">Add RFID Card</h2>
+              <h2 id="add-card-title" class="font-semibold text-slate-800">Add New RFID Card</h2>
               <button (click)="closeAddCardModal()" class="text-slate-500 hover:text-slate-800" aria-label="Close">×</button>
             </div>
-            <div class="grid grid-cols-2 gap-2 mb-4">
-              <button (click)="setAddCardMode('new')" [class.bg-indigo-600]="addCardMode() === 'new'" [class.text-white]="addCardMode() === 'new'"
-                class="rounded-lg border border-slate-300 px-3 py-2 text-sm">Add new card</button>
-              <button (click)="setAddCardMode('existing')" [class.bg-indigo-600]="addCardMode() === 'existing'" [class.text-white]="addCardMode() === 'existing'"
-                class="rounded-lg border border-slate-300 px-3 py-2 text-sm">Assign existing unassigned card</button>
-            </div>
             <div class="grid gap-3">
-              @if (addCardMode() === 'existing') {
-                <div>
-                  <label class="block text-xs text-slate-500 mb-1">Unassigned card</label>
-                  <select [ngModel]="selectedExistingCardId()" (ngModelChange)="selectedExistingCardId.set($event)" class="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white">
-                    <option value="">Select card</option>
-                    @for (card of unassignedCards(); track card.id) {
-                      <option [value]="card.card_id">{{ card.card_id }}</option>
-                    }
-                  </select>
-                </div>
-              }
+              <div>
+                <label class="block text-xs text-slate-500 mb-1">Numeric RFID Card ID</label>
+                <input type="text" inputmode="numeric" pattern="[0-9]*" [ngModel]="manualCardId()" (ngModelChange)="setManualCardId($event)" placeholder="0002379787"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono" />
+              </div>
               <div>
                 <label class="block text-xs text-slate-500 mb-1">Assign to</label>
-                <select [(ngModel)]="form.apt_number" [disabled]="addCardMode() === 'existing' && !selectedExistingCardId()" class="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white disabled:bg-slate-100">
-                  <option value="">Select apartment or staff</option>
+                <select [(ngModel)]="form.apt_number" class="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white">
+                  <option value="">Leave unassigned</option>
                   <optgroup label="Staff">
                     @for (role of staffRoles; track role) {
                       <option [value]="'staff:' + role">{{ staffRoleLabels[role] }}</option>
@@ -357,18 +344,11 @@ export function matchesApartmentFilter(card: GateCard, filter: string): boolean 
                   </optgroup>
                 </select>
               </div>
-              @if (addCardMode() === 'new') {
-                <div>
-                <label class="block text-xs text-slate-500 mb-1">Numeric RFID Card ID</label>
-                <input type="text" inputmode="numeric" pattern="[0-9]*" [ngModel]="manualCardId()" (ngModelChange)="setManualCardId($event)" placeholder="0002379787"
-                  class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono" />
-                </div>
-              }
             </div>
             <div class="mt-5 flex justify-end gap-2">
               <button (click)="closeAddCardModal()" class="rounded-lg border border-slate-300 px-4 py-2 text-sm hover:bg-slate-50">Cancel</button>
               <button (click)="assignCard()" [disabled]="saving()" class="rounded-lg bg-indigo-600 text-white px-4 py-2 text-sm hover:bg-indigo-500 disabled:opacity-50">
-                {{ saving() ? 'Assigning…' : 'Assign Card' }}
+                {{ saving() ? 'Adding…' : 'Add Card' }}
               </button>
             </div>
           </section>
@@ -417,8 +397,8 @@ export function matchesApartmentFilter(card: GateCard, filter: string): boolean 
                 <p class="text-sm text-slate-700 mb-3">This card will be blocked and unassigned from {{ holderLabel(data.card) || 'any holder' }}.</p>
                 <p class="text-sm text-slate-700 mb-3">Use the following code on the gate keypad to <strong>remove</strong> this card:</p>
                 <div class="rounded-lg bg-slate-100 p-3 border border-slate-300">
-                  <div class="text-xs text-slate-500 mb-1">Remove card code</div>
-                  <div class="font-mono text-lg text-slate-800 break-all font-semibold">{{ removeCardCode() }}</div>
+                  <div class="text-xs text-slate-500 mb-1">Remove card code for Card {{ data.card.card_id }}</div>
+                  <div class="font-mono text-lg text-slate-800 break-all font-semibold">{{ getRemoveCardCode(data.card.card_id) }}</div>
                 </div>
               </div>
             } @else {
@@ -426,8 +406,8 @@ export function matchesApartmentFilter(card: GateCard, filter: string): boolean 
                 <p class="text-sm text-slate-700 mb-3">This card will be unblocked and become available for assignment.</p>
                 <p class="text-sm text-slate-700 mb-3">Use the following code on the gate keypad to <strong>add</strong> this card back:</p>
                 <div class="rounded-lg bg-slate-100 p-3 border border-slate-300">
-                  <div class="text-xs text-slate-500 mb-1">Add card code</div>
-                  <div class="font-mono text-lg text-slate-800 break-all font-semibold">{{ addCardCode() }}</div>
+                  <div class="text-xs text-slate-500 mb-1">Add card code for Card {{ data.card.card_id }}</div>
+                  <div class="font-mono text-lg text-slate-800 break-all font-semibold">{{ getAddCardCode(data.card.card_id) }}</div>
                 </div>
               </div>
             }
@@ -456,8 +436,6 @@ export class ManageGateCardsComponent implements OnInit {
   selectedApartmentFilter = signal('');
   selectedCardFilter = signal('');
   manualCardId = signal('');
-  addCardMode = signal<'new' | 'existing'>('new');
-  selectedExistingCardId = signal('');
   showAddCardModal = signal(false);
   showAssignmentModal = signal(false);
   assignmentCard = signal<GateCard | null>(null);
@@ -481,9 +459,12 @@ export class ManageGateCardsComponent implements OnInit {
   readonly staffRoles = STAFF_ROLES;
   readonly staffRoleLabels = STAFF_ROLE_LABELS;
 
-  previewCardId = computed(() => this.selectedCardFilter()
-    || this.selectedExistingCardId()
-    || this.manualCardId());
+  previewCardId = computed(() => this.selectedCardFilter() || this.manualCardId());
+
+  selectedCard = computed(() => {
+    const cardId = this.previewCardId();
+    return this.cards().find(c => c.card_id === cardId) || null;
+  });
 
   readonly openGateCode = `${environment.pin}#`;
   addCardCode = computed(() => `*${environment.admin_pin}#*04#*${this.previewCardId() || '0000000000'}#`);
@@ -508,6 +489,16 @@ export class ManageGateCardsComponent implements OnInit {
 
   holderLabel(card: GateCard): string {
     return gateCardHolderLabel(card);
+  }
+
+  getAddCardCode(cardId: string): string {
+    const normalizedId = cardId.padStart(10, '0');
+    return `*${environment.admin_pin}#*04#*${normalizedId}#`;
+  }
+
+  getRemoveCardCode(cardId: string): string {
+    const normalizedId = cardId.padStart(10, '0');
+    return `*${environment.admin_pin}#*07#*${normalizedId}#`;
   }
 
   async ngOnInit() {
@@ -539,9 +530,8 @@ export class ManageGateCardsComponent implements OnInit {
   }
 
   openAddCardModal() {
-    this.addCardMode.set('new');
-    this.selectedExistingCardId.set('');
     this.form.apt_number = '';
+    this.manualCardId.set('');
     this.showAddCardModal.set(true);
   }
 
@@ -549,45 +539,43 @@ export class ManageGateCardsComponent implements OnInit {
     this.showAddCardModal.set(false);
   }
 
-  setAddCardMode(mode: 'new' | 'existing') {
-    this.addCardMode.set(mode);
-    this.selectedExistingCardId.set('');
-    this.form.apt_number = '';
-    this.manualCardId.set('');
-  }
-
   async assignCard() {
-    const cardId = this.addCardMode() === 'existing' ? this.selectedExistingCardId() : this.manualCardId().trim();
+    const cardId = this.manualCardId().trim();
     this.message.set('');
 
     const holder = parseGateCardHolder(this.form.apt_number);
     const normalizedCardId = normalizeGateCardId(cardId);
-    if (!holder || !normalizedCardId) {
+    if (!normalizedCardId) {
       this.messageType.set('error');
-      this.message.set('Select an apartment or staff holder and enter an RFID card number containing up to 10 digits. Missing leading zeros will be added automatically.');
+      this.message.set('Enter an RFID card number containing up to 10 digits. Missing leading zeros will be added automatically.');
       return;
+    }
+
+    // Allow adding unassigned cards
+    if (holder && !holder.apt_number && !holder.staff_role) {
+      // Card is unassigned
     }
 
     this.saving.set(true);
     try {
-      const card = this.addCardMode() === 'existing'
-        ? await this.supabase.updateGateCardAssignment(normalizedCardId, holder.apt_number, holder.staff_role)
-        : await this.supabase.addGateCard(holder.apt_number, normalizedCardId, holder.staff_role);
+      const card = holder
+        ? await this.supabase.addGateCard(holder.apt_number, normalizedCardId, holder.staff_role)
+        : await this.supabase.addGateCard(null, normalizedCardId, null);
       this.replaceCard(card);
       this.form.card_id = '';
       this.manualCardId.set('');
-      this.selectedExistingCardId.set('');
       this.closeAddCardModal();
       this.messageType.set('success');
-      this.message.set(`Card ${normalizedCardId} assigned to ${gateCardHolderLabel(holder)}.`);
+      const holderText = holder ? gateCardHolderLabel(holder) : 'unassigned';
+      this.message.set(`Card ${normalizedCardId} added (${holderText}).`);
     } catch (error) {
       this.messageType.set('error');
       const databaseError = error as { code?: string; message?: string };
       this.message.set(databaseError.code === '23505'
         ? (this.cards().some(card => card.card_id === normalizedCardId && card.is_blocked)
           ? `Card ID ${normalizedCardId} is blocked. Unblock it first.`
-          : `Card ID ${normalizedCardId} is already assigned.`)
-        : (databaseError.message || 'Could not assign the card.'));
+          : `Card ID ${normalizedCardId} already exists.`)
+        : (databaseError.message || 'Could not add the card.'));
     } finally {
       this.saving.set(false);
     }
