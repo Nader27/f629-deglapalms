@@ -104,24 +104,26 @@ interface Gate {
               </div>
 
               <!-- Action Buttons -->
-              <div class="flex gap-3 mb-6">
-                <button
-                  (click)="downloadQR(selectedGateId(), selectedGate()?.name || '', selectedGate()?.name_ar || '')"
-                  class="flex-1 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-500 font-medium text-sm"
-                >
-                  ⬇️ Download
-                </button>
-                <button
-                  (click)="printQR(selectedGateId(), selectedGate()?.name || '')"
-                  class="flex-1 px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-500 font-medium text-sm"
-                >
-                  🖨️ Print
-                </button>
+              <div class="flex flex-col gap-3 mb-6">
+                <div class="grid grid-cols-2 md:grid-cols-2 gap-3">
+                  <button
+                    (click)="downloadQR(selectedGateId(), selectedGate()?.name || '', selectedGate()?.name_ar || '')"
+                    class="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-500 font-medium text-sm"
+                  >
+                    ⬇️ Download
+                  </button>
+                  <button
+                    (click)="printQR(selectedGateId(), selectedGate()?.name || '')"
+                    class="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-500 font-medium text-sm"
+                  >
+                    🖨️ Print
+                  </button>
+                </div>
                 <button
                   (click)="openGate(selectedGateId())"
                   [disabled]="cooldownActive()"
                   [class.opacity-50]="cooldownActive()"
-                  class="flex-1 px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-500 font-medium text-sm disabled:cursor-not-allowed transition relative overflow-hidden"
+                  class="w-full px-4 py-3 bg-orange-600 text-white rounded-lg hover:bg-orange-500 font-medium text-sm disabled:cursor-not-allowed transition relative overflow-hidden"
                 >
                   <span *ngIf="!cooldownActive()">🔓 Open Gate</span>
                   <span *ngIf="cooldownActive()" class="flex items-center justify-center gap-2">
@@ -144,32 +146,33 @@ interface Gate {
           </div>
 
           <!-- PIN Management Tab -->
-          <div *ngIf="activeTab() === 'pins'" class="max-w-full overflow-x-auto">
+          <div *ngIf="activeTab() === 'pins'" class="max-w-full">
             <div class="mb-4">
               <h3 class="text-lg font-semibold text-slate-800 mb-2">PIN Codes for {{ selectedGate()?.name }}</h3>
               <p class="text-sm text-slate-600">View and manage visitor PIN codes that grant temporary access to this gate.</p>
             </div>
 
-            <!-- PIN List -->
-            <div class="border border-slate-200 rounded-lg overflow-auto max-h-96">
-              <table class="w-full text-sm">
-                <thead class="bg-slate-50 border-b border-slate-200 sticky top-0">
-                  <tr>
-                    <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">PIN Code</th>
-                    <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Visitor Name</th>
-                    <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Apartment</th>
-                    <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Valid From</th>
-                    <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Valid Until</th>
-                    <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Uses</th>
-                    <th class="text-right px-4 py-3 text-xs text-slate-600 font-semibold">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @if (visitorInvitations().length === 0) {
+            <!-- PIN List - Mobile Card View, Desktop Table -->
+            @if (visitorInvitations().length === 0) {
+              <div class="px-4 py-8 text-center text-slate-500 text-sm bg-slate-50 rounded-lg border border-slate-200">
+                No visitor invitations for this gate
+              </div>
+            } @else {
+              <!-- Desktop: Table View -->
+              <div class="hidden md:block border border-slate-200 rounded-lg overflow-auto max-h-96">
+                <table class="w-full text-sm">
+                  <thead class="bg-slate-50 border-b border-slate-200 sticky top-0">
                     <tr>
-                      <td colspan="7" class="px-4 py-3 text-center text-slate-500 text-sm">No visitor invitations for this gate</td>
+                      <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">PIN Code</th>
+                      <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Visitor Name</th>
+                      <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Apartment</th>
+                      <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Valid From</th>
+                      <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Valid Until</th>
+                      <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Uses</th>
+                      <th class="text-right px-4 py-3 text-xs text-slate-600 font-semibold">Status</th>
                     </tr>
-                  } @else {
+                  </thead>
+                  <tbody>
                     @for (invitation of visitorInvitations(); track invitation.id) {
                       <tr class="border-b border-slate-100 hover:bg-slate-50">
                         <td class="px-4 py-3 font-mono font-semibold text-slate-800">{{ invitation.pin_code }}</td>
@@ -185,39 +188,78 @@ interface Gate {
                         </td>
                       </tr>
                     }
-                  }
-                </tbody>
-              </table>
-            </div>
+                  </tbody>
+                </table>
+              </div>
+
+              <!-- Mobile: Card View -->
+              <div class="md:hidden space-y-3">
+                @for (invitation of visitorInvitations(); track invitation.id) {
+                  <div class="bg-white border border-slate-200 rounded-lg p-4 space-y-2">
+                    <div class="flex justify-between items-start">
+                      <div>
+                        <p class="text-xs text-slate-500 uppercase font-semibold">PIN Code</p>
+                        <p class="font-mono font-semibold text-slate-800">{{ invitation.pin_code }}</p>
+                      </div>
+                      <span *ngIf="invitation.status === 'approved'" class="px-2 py-1 rounded text-xs font-medium bg-emerald-100 text-emerald-700">Active</span>
+                      <span *ngIf="invitation.status === 'pending'" class="px-2 py-1 rounded text-xs font-medium bg-yellow-100 text-yellow-700">Pending</span>
+                      <span *ngIf="invitation.status === 'declined'" class="px-2 py-1 rounded text-xs font-medium bg-red-100 text-red-700">Declined</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 text-sm">
+                      <div>
+                        <p class="text-xs text-slate-500">Visitor</p>
+                        <p class="text-slate-700">{{ invitation.visitor_name }}</p>
+                      </div>
+                      <div>
+                        <p class="text-xs text-slate-500">Apartment</p>
+                        <p class="text-slate-700">{{ invitation.apartment_number }}</p>
+                      </div>
+                      <div>
+                        <p class="text-xs text-slate-500">Valid From</p>
+                        <p class="text-slate-700">{{ invitation.date_from | date: 'short' }}</p>
+                      </div>
+                      <div>
+                        <p class="text-xs text-slate-500">Valid Until</p>
+                        <p class="text-slate-700">{{ invitation.date_to | date: 'short' }}</p>
+                      </div>
+                      <div>
+                        <p class="text-xs text-slate-500">Uses</p>
+                        <p class="text-slate-700">{{ invitation.entries_used }} / {{ invitation.max_entries }}</p>
+                      </div>
+                    </div>
+                  </div>
+                }
+              </div>
+            }
 
             <p class="mt-4 text-xs text-slate-500">PIN codes are managed through visitor invitations. Create new codes via the residents' visitor invitation requests.</p>
           </div>
 
           <!-- Audit Log Tab -->
-          <div *ngIf="activeTab() === 'audit'" class="max-w-full overflow-x-auto">
+          <div *ngIf="activeTab() === 'audit'">
             <div class="mb-4">
               <h3 class="text-lg font-semibold text-slate-800 mb-2">Access Log for {{ selectedGate()?.name }}</h3>
               <p class="text-sm text-slate-600">View all gate access attempts and manual opens.</p>
             </div>
 
-            <!-- Audit Log Table -->
-            <div class="border border-slate-200 rounded-lg overflow-auto max-h-96">
-              <table class="w-full text-sm">
-                <thead class="bg-slate-50 border-b border-slate-200 sticky top-0">
-                  <tr>
-                    <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Timestamp</th>
-                    <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Source</th>
-                    <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">PIN / Method</th>
-                    <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Visitor / Apartment</th>
-                    <th class="text-right px-4 py-3 text-xs text-slate-600 font-semibold">Result</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @if (auditLogs().length === 0) {
+            @if (auditLogs().length === 0) {
+              <div class="px-4 py-8 text-center text-slate-500 text-sm bg-slate-50 rounded-lg border border-slate-200">
+                No access logs yet
+              </div>
+            } @else {
+              <!-- Desktop: Table View -->
+              <div class="hidden md:block border border-slate-200 rounded-lg overflow-auto max-h-96">
+                <table class="w-full text-sm">
+                  <thead class="bg-slate-50 border-b border-slate-200 sticky top-0">
                     <tr>
-                      <td colspan="5" class="px-4 py-3 text-center text-slate-500 text-sm">No access logs yet</td>
+                      <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Timestamp</th>
+                      <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Source</th>
+                      <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">PIN / Method</th>
+                      <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Visitor / Apartment</th>
+                      <th class="text-right px-4 py-3 text-xs text-slate-600 font-semibold">Result</th>
                     </tr>
-                  } @else {
+                  </thead>
+                  <tbody>
                     @for (log of auditLogs(); track log.id) {
                       <tr class="border-b border-slate-100 hover:bg-slate-50">
                         <td class="px-4 py-3 text-slate-700 whitespace-nowrap">{{ log.accessed_at | date: 'short' }}</td>
@@ -234,11 +276,49 @@ interface Gate {
                         </td>
                       </tr>
                     }
-                  }
-                </tbody>
-              </table>
-            </div>
-          </div>
+                  </tbody>
+                </table>
+              </div>
+
+              <!-- Mobile: Card View -->
+              <div class="md:hidden space-y-3">
+                @for (log of auditLogs(); track log.id) {
+                  <div class="bg-white border border-slate-200 rounded-lg p-4 space-y-2">
+                    <div class="flex justify-between items-start">
+                      <div>
+                        <p class="text-xs text-slate-500 uppercase font-semibold">Timestamp</p>
+                        <p class="text-slate-800">{{ log.accessed_at | date: 'short' }}</p>
+                      </div>
+                      <span *ngIf="log.success" class="px-2 py-1 rounded text-xs font-medium bg-emerald-100 text-emerald-700">✓ Granted</span>
+                      <span *ngIf="!log.success" class="px-2 py-1 rounded text-xs font-medium bg-red-100 text-red-700">✗ Denied</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 text-sm">
+                      <div>
+                        <p class="text-xs text-slate-500">Source</p>
+                        <div>
+                          <span *ngIf="log.pin_code" class="px-2 py-1 rounded text-xs font-medium bg-blue-100 text-blue-700">PIN</span>
+                          <span *ngIf="!log.pin_code && log.success" class="px-2 py-1 rounded text-xs font-medium bg-purple-100 text-purple-700">Manual</span>
+                        </div>
+                      </div>
+                      <div>
+                        <p class="text-xs text-slate-500">PIN / Method</p>
+                        <p class="font-mono text-slate-800">{{ log.pin_code || (log.success ? 'Admin' : '-') }}</p>
+                      </div>
+                      <div class="col-span-2">
+                        <p class="text-xs text-slate-500">Visitor / Apartment</p>
+                        <p class="text-slate-700">{{ log.visitor_name || log.apartment_number || 'Unknown' }}</p>
+                      </div>
+                      @if (!log.success) {
+                        <div class="col-span-2">
+                          <p class="text-xs text-slate-500">Error</p>
+                          <p class="text-red-700 text-sm">{{ log.error_message || log.error_code || 'Unknown' }}</p>
+                        </div>
+                      }
+                    </div>
+                  </div>
+                }
+              </div>
+            }
         </div>
       </div>
     </div>
@@ -293,9 +373,8 @@ export class GateQrManagementComponent implements OnInit, OnDestroy {
       const tab = this.activeTab();
       
       if (gateId && tab === 'qr') {
-        setTimeout(() => {
-          this.generateQRCodes();
-        }, 100);
+        // Generate QR code immediately after tab change/detection
+        this.generateQRCodes();
       } else if (gateId && tab === 'pins') {
         this.loadVisitorInvitations(gateId);
       } else if (gateId && tab === 'audit') {
@@ -342,9 +421,7 @@ export class GateQrManagementComponent implements OnInit, OnDestroy {
         this.selectedGateId.set(mockGates[0].id);
       }
 
-      setTimeout(() => {
-        this.generateQRCodes();
-      }, 100);
+      // QR code will be generated by effect when tab is set to 'qr'
     } catch (err: any) {
       this.error.set(err.message || 'Failed to load gates');
     } finally {

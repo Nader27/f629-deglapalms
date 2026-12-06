@@ -7,6 +7,7 @@ import { ResidentInfoApproval } from '../models/building';
 export class NotificationService {
   private supabase = inject(SupabaseService);
   private approvalsChannel: RealtimeChannel | null = null;
+  private visitorInvitationsChannel: RealtimeChannel | null = null;
   private notificationPermissionRequested = false;
 
   /**
@@ -94,6 +95,58 @@ export class NotificationService {
     try {
       const approvals = await this.supabase.getInfoApprovals();
       return approvals.length;
+    } catch {
+      return 0;
+    }
+  }
+
+  /**
+   * Subscribe to new visitor invitation requests.
+   * Triggers a notification when a new invitation is submitted.
+   */
+  subscribeToVisitorInvitations(onNewInvitation: (count: number) => void): void {
+    if (this.visitorInvitationsChannel) {
+      return; // Already subscribed
+    }
+
+    this.visitorInvitationsChannel = this.supabase.client
+      .channel('visitor_invitations')
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'visitor_invitations' },
+        (payload) => {
+          const invitation = payload.new as any;
+          this.notify('New Visitor Invitation Request', {
+            body: `Apartment ${invitation.apartment_number}: ${invitation.visitor_name} requests access to ${invitation.gate_id === '613bc93a-4c52-43fe-84d1-86f90bccf2a9' ? 'Front Gate' : 'Back Gate'}`,
+            tag: 'visitor-invitation-request',
+            requireInteraction: true,
+          });
+          // Reload invitations count
+          this.getVisitorInvitationCount().then(count => onNewInvitation(count));
+        }
+      )
+      .subscribe((status) => {
+        console.log('Visitor invitations channel subscription status:', status);
+      });
+  }
+
+  /**
+   * Unsubscribe from visitor invitation notifications.
+   */
+  unsubscribeFromVisitorInvitations(): void {
+    if (this.visitorInvitationsChannel) {
+      this.supabase.client.removeChannel(this.visitorInvitationsChannel);
+      this.visitorInvitationsChannel = null;
+    }
+  }
+
+  /**
+   * Get current count of pending visitor invitations.
+   */
+  async getVisitorInvitationCount(): Promise<number> {
+    try {
+      const invitations = await this.supabase.getVisitorInvitations('pending');
+      return invitations.length;
     } catch {
       return 0;
     }

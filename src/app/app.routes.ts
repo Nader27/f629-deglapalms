@@ -38,6 +38,10 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/admin-dashboard/admin-notifications.component').then(m => m.AdminNotificationsComponent)
       },
       {
+        path: 'pending-approvals',
+        loadComponent: () => import('./pages/admin-dashboard/pending-approvals.component').then(m => m.PendingApprovalsComponent)
+      },
+      {
         path: 'gate-qr',
         loadComponent: () => import('./pages/admin-dashboard/gate-qr-management.component').then(m => m.GateQrManagementComponent)
       },

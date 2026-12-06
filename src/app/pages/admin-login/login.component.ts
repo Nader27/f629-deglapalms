@@ -95,15 +95,18 @@ export class LoginComponent implements OnInit {
         const { email, password } = this.form.getRawValue();
         const { error } = await this.supabase.login(email!, password!);
 
-        this.loading.set(false);
         if (error) {
+            this.loading.set(false);
             this.errorMessage.set(this.translationService.translate('admin.invalid_credentials'));
+            // Clear password field on error for security
+            this.form.patchValue({ password: '' });
             return;
         }
 
         // Request notification permission on successful login
         await this.notifications.requestNotificationPermission();
 
+        this.loading.set(false);
         this.router.navigate(['/admin/residents']);
     }
 }

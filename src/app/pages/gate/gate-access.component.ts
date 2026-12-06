@@ -185,6 +185,12 @@ interface GateInfo {
             <h2 class="text-xl font-bold text-gray-900">{{ 'gate.awaiting_approval' | translate }}</h2>
             <p class="text-gray-600">{{ 'gate.admin_reviewing' | translate }}</p>
             <p class="text-xs text-gray-500">{{ 'gate.page_will_update' | translate }}</p>
+            <button
+              (click)="goHome()"
+              class="mt-6 px-4 py-2 bg-slate-800 text-white rounded-lg hover:bg-slate-700 transition font-medium"
+            >
+              ← {{ 'common.back' | translate }}
+            </button>
           </div>
         </div>
 

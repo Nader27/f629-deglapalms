@@ -5,6 +5,8 @@ import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 
 import { TranslationService } from '../../services/translation.service';
+import { SupabaseService } from '../../services/supabase.service';
+import { NotificationService } from '../../services/notification.service';
 import { TranslatePipe } from '../../pipes/translate.pipe';
 import { PinGeneratorService } from '../../services/pin-generator.service';
 
@@ -267,6 +269,8 @@ type TabType = 'pending' | 'active' | 'history' | 'logs';
 })
 export class AdminVisitorsComponent implements OnInit, OnDestroy {
   private translationService = inject(TranslationService);
+  private supabaseService = inject(SupabaseService);
+  private notificationService = inject(NotificationService);
   private pinGeneratorService = inject(PinGeneratorService);
   private destroy$ = new Subject<void>();
 
@@ -289,9 +293,68 @@ export class AdminVisitorsComponent implements OnInit, OnDestroy {
     this.invitations().filter(inv => inv.status === 'declined' || inv.status === 'revoked')
   );
 
-  ngOnInit() {
+  async ngOnInit() {
+    // Request notification permission for visitor alerts
+    await this.notificationService.requestNotificationPermission();
+
     this.loadInvitations();
     this.loadAccessLogs();
+
+    // Subscribe to new visitor invitations
+    this.notificationService.subscribeToVisitorInvitations((count) => {
+      // Update invitations in real-time
+      this.loadInvitations();
+    });
+  }
+
+  ngOnDestroy() {
+    this.destroy$.next();
+    this.destroy$.complete();
+    this.notificationService.unsubscribeFromVisitorInvitations();
+  }
+
+  private async loadInvitations() {
+    try {
+      // Load real data from Supabase
+      const invitations = await this.supabaseService.getVisitorInvitations();
+      this.invitations.set(invitations as unknown as VisitorInvitation[]);
+    } catch (err: any) {
+      console.error('Failed to load invitations:', err);
+    }
+  }
+
+  private async loadAccessLogs() {
+    try {
+      // Load real data from Supabase
+      // Load logs from both gates
+      const frontGateLogs = await this.supabaseService.getGateAccessLogs('613bc93a-4c52-43fe-84d1-86f90bccf2a9');
+      const backGateLogs = await this.supabaseService.getGateAccessLogs('018d7e29-4402-4ded-86f5-b5ca2a5052cf');
+      
+      // Map to gate names
+      const mappedFrontGateLogs = frontGateLogs.map(log => ({
+        ...log,
+        gate_name: 'Front Gate'
+      }));
+      
+      const mappedBackGateLogs = backGateLogs.map(log => ({
+        ...log,
+        gate_name: 'Back Gate'
+      }));
+      
+      this.accessLogs.set([...mappedFrontGateLogs, ...mappedBackGateLogs] as unknown as GateAccessLog[]);
+    } catch (err: any) {
+      console.error('Failed to load access logs:', err);
+    }
+  }
+
+  tabLabel(tab: TabType): string {
+    const labels: Record<TabType, string> = {
+      pending: 'Pending Approvals',
+      active: 'Active Invitations',
+      history: 'History',
+      logs: 'Access Logs'
+    };
+    return labels[tab];
   }
 
   tabCount(tab: TabType): number {
@@ -307,90 +370,6 @@ export class AdminVisitorsComponent implements OnInit, OnDestroy {
       default:
         return 0;
     }
-  }
-
-  ngOnDestroy() {
-    this.destroy$.next();
-    this.destroy$.complete();
-  }
-
-  private async loadInvitations() {
-    try {
-      // In a real app, fetch from /api/visitor-invitations
-      // For now, use mock data
-      const mockInvitations: VisitorInvitation[] = [
-        {
-          id: '1',
-          apartment_number: 101,
-          visitor_name: 'John Smith',
-          gate_id: '613bc93a-4c52-43fe-84d1-86f90bccf2a9',
-          gate_name: 'Front Gate',
-          date_from: '2026-12-06',
-          date_to: '2026-12-08',
-          max_entries: 3,
-          entries_used: 0,
-          status: 'pending',
-          created_at: new Date().toISOString()
-        },
-        {
-          id: '2',
-          apartment_number: 202,
-          visitor_name: 'Jane Doe',
-          gate_id: '613bc93a-4c52-43fe-84d1-86f90bccf2a9',
-          gate_name: 'Front Gate',
-          date_from: '2026-12-05',
-          date_to: '2026-12-10',
-          max_entries: 5,
-          entries_used: 2,
-          pin_code: '123456',
-          status: 'approved',
-          created_at: '2026-12-05T10:00:00Z',
-          approved_at: '2026-12-05T10:30:00Z'
-        }
-      ];
-      this.invitations.set(mockInvitations);
-    } catch (err: any) {
-      console.error('Failed to load invitations:', err);
-    }
-  }
-
-  private async loadAccessLogs() {
-    try {
-      // In a real app, fetch from /api/gate-access-logs
-      const mockLogs: GateAccessLog[] = [
-        {
-          id: '1',
-          pin_code: '123456',
-          gate_id: '613bc93a-4c52-43fe-84d1-86f90bccf2a9',
-          gate_name: 'Front Gate',
-          attempted_at: new Date(Date.now() - 3600000).toISOString(),
-          success: true
-        },
-        {
-          id: '2',
-          pin_code: '654321',
-          gate_id: '018d7e29-4402-4ded-86f5-b5ca2a5052cf',
-          gate_name: 'Back Gate',
-          attempted_at: new Date(Date.now() - 7200000).toISOString(),
-          success: false,
-          error_code: 'INVALID_PIN',
-          error_message: 'PIN not found'
-        }
-      ];
-      this.accessLogs.set(mockLogs);
-    } catch (err: any) {
-      console.error('Failed to load access logs:', err);
-    }
-  }
-
-  tabLabel(tab: TabType): string {
-    const labels: Record<TabType, string> = {
-      pending: 'Pending Approvals',
-      active: 'Active Invitations',
-      history: 'History',
-      logs: 'Access Logs'
-    };
-    return labels[tab];
   }
 
   approveInvitation(inv: VisitorInvitation) {

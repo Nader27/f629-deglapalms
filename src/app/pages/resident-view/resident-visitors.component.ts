@@ -348,10 +348,9 @@ export class ResidentVisitorsComponent implements OnInit, OnDestroy {
         max_entries: formValue.maxEntries
       };
 
-      // In a real app, call /api/visitor-invitations
-      console.log('Submitting visitor request:', payload);
-
-      // Mock success
+      // Create visitor invitation in Supabase
+      const result = await this.supabase.createVisitorInvitation(payload);
+      
       this.successMessage.set(this.translation.t('resident.visitors.request_sent'));
       this.requestForm.reset();
       this.requestForm.patchValue({ apartmentNumber: this.apartmentNumber });
