@@ -1,8 +1,9 @@
-import { Component, OnInit, computed, signal } from '@angular/core';
+import { Component, OnInit, OnDestroy, computed, signal, inject } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { SupabaseService } from '../../services/supabase.service';
+import { NotificationService } from '../../services/notification.service';
 import { FinanceService } from '../../services/finance.service';
 import { BuildingPlanComponent } from '../../components/building-plan.component';
 import { FloorTabsComponent } from '../../components/floor-tabs.component';
@@ -342,7 +343,7 @@ type CollectionForm = PaymentCollection & { saved: boolean };
     }
   `,
 })
-export class ManageResidentsComponent implements OnInit {
+export class ManageResidentsComponent implements OnInit, OnDestroy {
   readonly floors = FLOORS;
   readonly maxCollections = MAX_PAYMENT_COLLECTIONS;
 
@@ -372,6 +373,9 @@ export class ManageResidentsComponent implements OnInit {
     amount: null,
     type: 'income',
   };
+
+  private supabase = inject(SupabaseService);
+  private notifications = inject(NotificationService);
 
   needsSeed = computed(() => !this.loading() && this.apartments().length === 0);
 
@@ -408,11 +412,21 @@ export class ManageResidentsComponent implements OnInit {
     return active.length > 1 ? `${parts} (total ${this.finance.totalDue()} LE)` : parts;
   });
 
-  constructor(private supabase: SupabaseService, public finance: FinanceService) { }
+  constructor(public finance: FinanceService) { }
 
   async ngOnInit() {
     await Promise.all([this.load(), this.loadGateCards(), this.loadApprovals(), this.finance.loadTransactions(), this.loadCollections(), this.loadSettings()]);
     await this.syncPaymentStatuses();
+
+    // Subscribe to new approval requests
+    this.notifications.subscribeToApprovalRequests((count) => {
+      // Update approvals count in real-time
+      this.loadApprovals();
+    });
+  }
+
+  ngOnDestroy() {
+    this.notifications.unsubscribeFromApprovalRequests();
   }
 
   color(collection: Pick<PaymentCollection, 'id'>) {

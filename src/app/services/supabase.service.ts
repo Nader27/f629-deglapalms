@@ -1,9 +1,10 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { environment } from '../../environments/environment';
 import { Apartment, GateCard, ResidentInfoApproval, StaffRole, normalizeApartmentNumber, normalizeGateCardId } from '../models/building';
 import { AppSettings, DEFAULT_SETTINGS } from '../models/settings';
 import { PaymentCollection, isFullyPaid, normalizeCollection } from '../models/payments';
+import { SessionService } from './session.service';
 
 const GATE_CARD_COLUMNS = 'id, card_id, apt_number, staff_role, is_blocked, created_at';
 const COLLECTION_COLUMNS = 'id, name_en, name_ar, amount, is_active';
@@ -21,14 +22,53 @@ export interface Transaction {
 @Injectable({ providedIn: 'root' })
 export class SupabaseService {
     client: SupabaseClient = createClient(environment.supabaseUrl, environment.supabaseKey);
+    private sessionService: SessionService | undefined;
+    private initializePromise: Promise<void> | null = null;
 
-    // --- Auth ---
-    login(email: string, password: string) {
-        return this.client.auth.signInWithPassword({ email, password });
+    constructor() {
+        try {
+            this.sessionService = inject(SessionService, { optional: true }) || undefined;
+        } catch {
+            this.sessionService = undefined;
+        }
     }
 
-    logout() {
-        return this.client.auth.signOut();
+    /**
+     * Initialize authentication by restoring session if available.
+     * This is called automatically on first use.
+     */
+    async ensureInitialized(): Promise<void> {
+        if (!this.initializePromise) {
+            this.initializePromise = this.doInitializeAuth();
+        }
+        return this.initializePromise;
+    }
+
+    private async doInitializeAuth(): Promise<void> {
+        if (!this.sessionService) return;
+        const savedSession = this.sessionService.loadSession();
+        if (savedSession) {
+            await this.client.auth.setSession(savedSession);
+        }
+    }
+
+    // --- Auth ---
+    async login(email: string, password: string) {
+        await this.ensureInitialized();
+        const result = await this.client.auth.signInWithPassword({ email, password });
+        if (result.data.session && this.sessionService) {
+            this.sessionService.saveSession(result.data.session);
+        }
+        return result;
+    }
+
+    async logout() {
+        await this.ensureInitialized();
+        const result = await this.client.auth.signOut();
+        if (this.sessionService) {
+            this.sessionService.clearSession();
+        }
+        return result;
     }
 
     async getUser() {

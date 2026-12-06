@@ -1,0 +1,101 @@
+import { Injectable, inject } from '@angular/core';
+import { SupabaseService } from './supabase.service';
+import { RealtimeChannel } from '@supabase/supabase-js';
+import { ResidentInfoApproval } from '../models/building';
+
+@Injectable({ providedIn: 'root' })
+export class NotificationService {
+  private supabase = inject(SupabaseService);
+  private approvalsChannel: RealtimeChannel | null = null;
+  private notificationPermissionRequested = false;
+
+  /**
+   * Request permission to show browser notifications.
+   */
+  async requestNotificationPermission(): Promise<boolean> {
+    if (!('Notification' in window)) {
+      console.warn('Browser does not support notifications');
+      return false;
+    }
+
+    if (Notification.permission === 'granted') {
+      return true;
+    }
+
+    if (Notification.permission !== 'denied' && !this.notificationPermissionRequested) {
+      this.notificationPermissionRequested = true;
+      const permission = await Notification.requestPermission();
+      return permission === 'granted';
+    }
+
+    return false;
+  }
+
+  /**
+   * Show a browser notification.
+   */
+  notify(title: string, options?: NotificationOptions): void {
+    if (!('Notification' in window) || Notification.permission !== 'granted') {
+      console.log('Notification permission not granted', title);
+      return;
+    }
+
+    new Notification(title, {
+      icon: '/building-icon.png',
+      badge: '/building-badge.png',
+      ...options,
+    });
+  }
+
+  /**
+   * Subscribe to new resident info approval requests.
+   * Triggers a notification when a new request is added.
+   */
+  subscribeToApprovalRequests(onNewRequest: (count: number) => void): void {
+    if (this.approvalsChannel) {
+      return; // Already subscribed
+    }
+
+    this.approvalsChannel = this.supabase.client
+      .channel('resident_info_approvals')
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'resident_info_approvals' },
+        (payload) => {
+          const approval = payload.new as ResidentInfoApproval;
+          this.notify('New Resident Info Request', {
+            body: `Apartment ${approval.apt_number} has submitted a request to update resident information.`,
+            tag: 'approval-request',
+            requireInteraction: true,
+          });
+          // Reload approvals count
+          this.getApprovalCount().then(count => onNewRequest(count));
+        }
+      )
+      .subscribe((status) => {
+        console.log('Approvals channel subscription status:', status);
+      });
+  }
+
+  /**
+   * Unsubscribe from approval request notifications.
+   */
+  unsubscribeFromApprovalRequests(): void {
+    if (this.approvalsChannel) {
+      this.supabase.client.removeChannel(this.approvalsChannel);
+      this.approvalsChannel = null;
+    }
+  }
+
+  /**
+   * Get current count of pending approval requests.
+   */
+  async getApprovalCount(): Promise<number> {
+    try {
+      const approvals = await this.supabase.getInfoApprovals();
+      return approvals.length;
+    } catch {
+      return 0;
+    }
+  }
+}

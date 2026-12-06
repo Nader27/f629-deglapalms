@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { ReactiveFormsModule, FormBuilder, Validators } from '@angular/forms';
 import { SupabaseService } from '../../services/supabase.service';
+import { NotificationService } from '../../services/notification.service';
 
 @Component({
     selector: 'app-login',
@@ -48,6 +49,7 @@ export class LoginComponent {
     private fb = inject(FormBuilder);
     private supabase = inject(SupabaseService);
     private router = inject(Router);
+    private notifications = inject(NotificationService);
 
     loading = signal(false);
     errorMessage = signal('');
@@ -70,6 +72,10 @@ export class LoginComponent {
             this.errorMessage.set('Invalid email or password.');
             return;
         }
+
+        // Request notification permission on successful login
+        await this.notifications.requestNotificationPermission();
+
         this.router.navigate(['/admin/residents']);
     }
 }

@@ -2,6 +2,7 @@ import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ManageResidentsComponent } from './manage-residents.component';
 import { SupabaseService } from '../../services/supabase.service';
+import { NotificationService } from '../../services/notification.service';
 import { FinanceService } from '../../services/finance.service';
 import { Apartment } from '../../models/building';
 import { PaymentCollection } from '../../models/payments';
@@ -18,6 +19,7 @@ describe('ManageResidentsComponent payment collections', () => {
   let component: ManageResidentsComponent;
   let finance: FinanceService;
   let supabase: Record<string, ReturnType<typeof vi.fn>>;
+  let notifications: Record<string, ReturnType<typeof vi.fn>>;
   let confirmSpy: ReturnType<typeof vi.spyOn>;
 
   const text = () => (fixture.nativeElement as HTMLElement).textContent!.replace(/\s+/g, ' ');
@@ -43,11 +45,19 @@ describe('ManageResidentsComponent payment collections', () => {
       syncApartmentPaymentStatus: vi.fn().mockResolvedValue({}),
       uploadReceipt: vi.fn(),
     };
+    notifications = {
+      subscribeToApprovalRequests: vi.fn(),
+      unsubscribeFromApprovalRequests: vi.fn(),
+    };
     confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
 
     await TestBed.configureTestingModule({
       imports: [ManageResidentsComponent],
-      providers: [provideRouter([]), { provide: SupabaseService, useValue: supabase }],
+      providers: [
+        provideRouter([]),
+        { provide: SupabaseService, useValue: supabase },
+        { provide: NotificationService, useValue: notifications },
+      ],
     }).compileComponents();
 
     finance = TestBed.inject(FinanceService);
