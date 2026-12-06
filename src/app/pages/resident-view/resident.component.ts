@@ -1,10 +1,11 @@
-import { Component, OnInit, computed, signal } from '@angular/core';
+import { Component, OnInit, computed, signal, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { SupabaseService } from '../../services/supabase.service';
 import { FinanceService } from '../../services/finance.service';
 import { TranslationService } from '../../services/translation.service';
+import { NotificationService } from '../../services/notification.service';
 import { BuildingPlanComponent } from '../../components/building-plan.component';
 import { FloorTabsComponent } from '../../components/floor-tabs.component';
 import {
@@ -254,6 +255,10 @@ import { PaymentCollection, collectionColor, collectionName, collectionStatuses 
 })
 export class ResidentComponent implements OnInit {
   readonly floors = FLOORS;
+  private supabase = inject(SupabaseService);
+  public finance = inject(FinanceService);
+  private notifications = inject(NotificationService);
+  public t = inject(TranslationService);
 
   loading = signal(true);
   selectedFloor = signal<FloorName>('Ground');
@@ -262,6 +267,7 @@ export class ResidentComponent implements OnInit {
   settings = signal<AppSettings>(DEFAULT_SETTINGS);
   showTransactions = signal(false);
   showVisitorRequest = signal(false);
+  residentSessionActive = signal(false);
   editing = signal<Apartment | null>(null);
   infoForm: ResidentInfoApproval = { apt_number: '', is_rented: false };
   visitorForm = {
@@ -378,10 +384,36 @@ export class ResidentComponent implements OnInit {
     return parts.join(' · ');
   });
 
-  constructor(private supabase: SupabaseService, public finance: FinanceService, public t: TranslationService) { }
+  constructor() { }
 
   async ngOnInit() {
     await Promise.all([this.load(), this.loadGateCards(), this.finance.loadTransactions(), this.finance.loadCollections(), this.loadSettings()]);
+    
+    // Set up resident session for receiving notifications
+    this.setupResidentSession();
+  }
+
+  /**
+   * Set up resident session for real-time notifications.
+   * Checks if there's an existing session and subscribes to visitor invitation updates.
+   */
+  private setupResidentSession() {
+    const existingSession = this.notifications.getResidentSession();
+    
+    if (existingSession) {
+      console.log('[ResidentComponent] ✅ Existing resident session found:', existingSession.apartment_number);
+      this.residentSessionActive.set(true);
+      
+      // Subscribe to updates on this apartment's visitor invitations
+      this.notifications.subscribeToResidentUpdates(
+        existingSession.apartment_number,
+        (invitation) => {
+          console.log('[ResidentComponent] Invitation update received:', invitation);
+        }
+      );
+    } else {
+      console.log('[ResidentComponent] No existing resident session found');
+    }
   }
 
   color(collection: PaymentCollection) {
@@ -509,8 +541,21 @@ export class ResidentComponent implements OnInit {
     try {
       const aptNumber = parseInt(this.visitorForm.apartment_number, 10);
       
-      // Store apartment in session for returning residents (no login needed)
-      sessionStorage.setItem('resident_apartment', this.visitorForm.apartment_number);
+      // Store resident session for receiving approval/rejection notifications
+      // This creates a persistent session that allows residents to receive real-time updates
+      const sessionId = this.notifications.storeResidentSession(this.visitorForm.apartment_number);
+      console.log('[ResidentComponent] ✅ Resident session stored with ID:', sessionId);
+      
+      // Subscribe to updates on this apartment's visitor invitations
+      this.notifications.subscribeToResidentUpdates(
+        this.visitorForm.apartment_number,
+        (invitation) => {
+          console.log('[ResidentComponent] Invitation update received:', invitation);
+          this.residentSessionActive.set(true);
+        }
+      );
+      
+      this.residentSessionActive.set(true);
 
       // Determine gate based on apartment number (backend should validate this too)
       const gateId = this.getGateIdForApartment(aptNumber);
