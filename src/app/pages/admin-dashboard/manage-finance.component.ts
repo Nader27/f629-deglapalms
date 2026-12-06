@@ -1,8 +1,9 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnInit, signal, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { FinanceService, Transaction } from '../../services/finance.service';
+import { TranslationService } from '../../services/translation.service';
 import { SupabaseService } from '../../services/supabase.service';
 import { normalizeApartmentNumber } from '../../models/building';
 import { nextUnpaidCollection } from '../../models/payments';
@@ -186,6 +187,8 @@ import { nextUnpaidCollection } from '../../models/payments';
   `,
 })
 export class ManageFinanceComponent implements OnInit {
+  private t = inject(TranslationService);
+  
   saving = signal(false);
   errorMessage = signal('');
   selectedFile: File | null = null;
@@ -231,7 +234,7 @@ export class ManageFinanceComponent implements OnInit {
     const remaining = this.finance.remainingFor(aptNumber);
     const next = nextUnpaidCollection(this.finance.incomeFor(aptNumber), this.finance.collections());
     if (amountUntouched) this.form.amount = this.autoFilledAmount = remaining > 0 ? remaining : null;
-    if (titleUntouched) this.form.title = this.autoFilledTitle = next ? `${next.name_en} - Apt ${aptNumber}` : '';
+    if (titleUntouched) this.form.title = this.autoFilledTitle = next ? `${this.t.t(next.name_key)} - Apt ${aptNumber}` : '';
   }
 
   onFileSelected(event: Event) {

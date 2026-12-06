@@ -1,7 +1,7 @@
 import { PaymentCollection, collectionStatuses, isFullyPaid, nextUnpaidCollection, remainingAmount } from './payments';
 
-const gate: PaymentCollection = { id: 1, name_en: 'Gate', name_ar: 'البوابة', amount: 2000, is_active: true };
-const cameras: PaymentCollection = { id: 2, name_en: 'Building Cameras', name_ar: 'كاميرات المبنى', amount: 1000, is_active: true };
+const gate: PaymentCollection = { id: 1, name_key: 'collectionSlot1', amount: 2000, is_active: true, updated_at: new Date().toISOString() };
+const cameras: PaymentCollection = { id: 2, name_key: 'collectionSlot2', amount: 1000, is_active: true, updated_at: new Date().toISOString() };
 
 describe('payment collections waterfall', () => {
   it('earns the first check from the first amount and the second only from the full amount', () => {

@@ -67,6 +67,10 @@ const STRINGS: Record<Lang, Record<string, string>> = {
         submitForReview: 'Submit for Review',
         requestSubmitted: 'Your information was submitted for admin review.',
         requestFailed: 'The information could not be submitted. Please try again.',
+        // Payment collection names (from payment_collections table)
+        collectionSlot1: 'Gate Access Fee',
+        collectionSlot2: 'Building Cameras',
+        collectionSlot3: 'General Maintenance',
     },
     ar: {
         appTitle: '🏢 متابعة صيانة المبنى',
@@ -132,6 +136,10 @@ const STRINGS: Record<Lang, Record<string, string>> = {
         submitForReview: 'إرسال للمراجعة',
         requestSubmitted: 'تم إرسال بياناتك لمراجعة الادمن.',
         requestFailed: 'تعذر إرسال البيانات. حاول مرة أخرى.',
+        // Payment collection names (from payment_collections table)
+        collectionSlot1: 'رسم دخول البوابة',
+        collectionSlot2: 'كاميرات المبنى',
+        collectionSlot3: 'الصيانة العامة',
     },
 };
 

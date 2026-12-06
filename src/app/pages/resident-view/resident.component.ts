@@ -231,7 +231,7 @@ export class ResidentComponent implements OnInit {
   }
 
   name(collection: PaymentCollection): string {
-    return collectionName(collection, this.t.lang());
+    return collectionName(collection, (key) => this.t.t(key));
   }
 
   async loadSettings() {

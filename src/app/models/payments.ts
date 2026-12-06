@@ -2,11 +2,11 @@ export const MAX_PAYMENT_COLLECTIONS = 3;
 
 export interface PaymentCollection {
     id: number;
-    name_en: string;
-    name_ar: string;
+    name_key: string;
     amount: number;
     is_active: boolean;
     created_at?: string;
+    updated_at?: string;
 }
 
 export interface CollectionStatus {
@@ -19,7 +19,7 @@ export interface CollectionStatus {
 }
 
 export const DEFAULT_PAYMENT_COLLECTIONS: PaymentCollection[] = [
-    { id: 1, name_en: 'Gate', name_ar: 'البوابة', amount: 2000, is_active: true },
+    { id: 1, name_key: 'collectionSlot1', amount: 2000, is_active: true },
 ];
 
 // Tailwind classes are listed literally so the build keeps them.
@@ -36,11 +36,11 @@ export function collectionColor(collection: Pick<PaymentCollection, 'id'>) {
 export function normalizeCollection(row: Partial<PaymentCollection> & { amount?: number | string | null }): PaymentCollection {
     return {
         id: Number(row.id),
-        name_en: row.name_en ?? '',
-        name_ar: row.name_ar ?? '',
+        name_key: row.name_key ?? '',
         amount: Number(row.amount ?? 0),
         is_active: row.is_active ?? true,
         created_at: row.created_at,
+        updated_at: row.updated_at,
     };
 }
 
@@ -76,8 +76,8 @@ export function isFullyPaid(income: number, collections: readonly PaymentCollect
     return active.length > 0 && income >= totalDue(active);
 }
 
-export function collectionName(collection: PaymentCollection, lang: 'en' | 'ar'): string {
-    return (lang === 'ar' ? collection.name_ar : collection.name_en) || collection.name_en || collection.name_ar;
+export function collectionName(collection: PaymentCollection, t: (key: string) => string): string {
+    return t(collection.name_key) || collection.name_key;
 }
 
 export function incomeByApartment(transactions: readonly { type: string; amount: number | string; apt_number?: string | null }[]): Map<string, number> {

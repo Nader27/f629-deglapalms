@@ -222,8 +222,7 @@ export class SupabaseService {
             .from('payment_collections')
             .upsert({
                 id: collection.id,
-                name_en: collection.name_en.trim(),
-                name_ar: collection.name_ar.trim(),
+                name_key: collection.name_key.trim(),
                 amount: collection.amount,
                 is_active: collection.is_active,
             }, { onConflict: 'id' })
