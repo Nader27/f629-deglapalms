@@ -117,7 +117,6 @@ describe('ManageGateCardsComponent', () => {
   let fixture: ComponentFixture<ManageGateCardsComponent>;
   let component: ManageGateCardsComponent;
   let supabase: Record<string, ReturnType<typeof vi.fn>>;
-  let confirmSpy: ReturnType<typeof vi.spyOn>;
 
   const assigned: GateCard = { id: 'a', card_id: '0000000001', apt_number: '101', is_blocked: false };
   const free: GateCard = { id: 'b', card_id: '0000000002', apt_number: null, is_blocked: false };
@@ -149,7 +148,6 @@ describe('ManageGateCardsComponent', () => {
       addGateCard: vi.fn(),
       upsertGateCards: vi.fn(async (cards: GateCard[]) => cards.map(c => ({ ...c, id: c.card_id, is_blocked: false }))),
     };
-    confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
 
     await TestBed.configureTestingModule({
       imports: [ManageGateCardsComponent],
@@ -164,7 +162,9 @@ describe('ManageGateCardsComponent', () => {
     fixture.detectChanges();
   });
 
-  afterEach(() => confirmSpy.mockRestore());
+  afterEach(() => {
+    // Modal cleanup if needed
+  });
 
   it('shows a status badge per card and only Unblock/Remove for blocked cards', () => {
     expect(row(assigned.card_id).textContent).toContain('Assigned');
@@ -193,7 +193,14 @@ describe('ManageGateCardsComponent', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(confirmSpy.mock.calls[0][0]).toContain('unassigned from Apartment 101');
+    expect(component.blockCardData()?.card.card_id).toBe(assigned.card_id);
+    expect(component.blockCardData()?.blocked).toBe(true);
+    expect(component.showBlockCardModal()).toBe(true);
+    
+    await component.confirmBlockCard();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
     expect(supabase['setGateCardBlocked']).toHaveBeenCalledWith(assigned.card_id, true);
     expect(supabase['getGateCards']).toHaveBeenCalledTimes(1);
     expect(component.cards().find(c => c.card_id === assigned.card_id)).toMatchObject({ apt_number: null, is_blocked: true });
@@ -202,13 +209,21 @@ describe('ManageGateCardsComponent', () => {
   });
 
   it('does nothing when the block confirmation is cancelled', () => {
-    confirmSpy.mockReturnValue(false);
     click(free.card_id, 'Block');
+    expect(component.showBlockCardModal()).toBe(true);
+    component.closeBlockCardModal();
     expect(supabase['setGateCardBlocked']).not.toHaveBeenCalled();
   });
 
   it('unblocking makes the card an available unassigned card', async () => {
     click(blocked.card_id, 'Unblock');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(component.blockCardData()?.card.card_id).toBe(blocked.card_id);
+    expect(component.blockCardData()?.blocked).toBe(false);
+    
+    await component.confirmBlockCard();
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -220,6 +235,11 @@ describe('ManageGateCardsComponent', () => {
   it('shows an error and keeps the card unchanged when blocking fails', async () => {
     supabase['setGateCardBlocked'].mockRejectedValueOnce({ message: 'permission denied' });
     click(assigned.card_id, 'Block');
+    await fixture.whenStable();
+
+    expect(component.showBlockCardModal()).toBe(true);
+    
+    await component.confirmBlockCard();
     await fixture.whenStable();
 
     expect(component.messageType()).toBe('error');
@@ -326,7 +346,13 @@ describe('ManageGateCardsComponent', () => {
     click(staffKey.card_id, 'Block');
     await fixture.whenStable();
 
-    expect(confirmSpy.mock.calls[0][0]).toContain('unassigned from Security (staff)');
+    expect(component.blockCardData()?.card.card_id).toBe(staffKey.card_id);
+    expect(component.blockCardData()?.blocked).toBe(true);
+    
+    await component.confirmBlockCard();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
     expect(component.cards().find(c => c.card_id === staffKey.card_id)).toMatchObject({ staff_role: null, is_blocked: true });
     expect(component.message()).toContain('was unassigned from Security (staff)');
   });

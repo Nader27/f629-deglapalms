@@ -403,6 +403,45 @@ export function matchesApartmentFilter(card: GateCard, filter: string): boolean 
           </section>
         </div>
       }
+
+      @if (showBlockCardModal() && blockCardData(); as data) {
+        <div class="fixed inset-0 z-10 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="block-card-title">
+          <section class="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl">
+            <div class="flex items-center justify-between gap-4 mb-4">
+              <h2 id="block-card-title" class="font-semibold text-slate-800">{{ data.blocked ? 'Block' : 'Unblock' }} Card {{ data.card.card_id }}</h2>
+              <button (click)="closeBlockCardModal()" class="text-slate-500 hover:text-slate-800" aria-label="Close">×</button>
+            </div>
+            
+            @if (data.blocked) {
+              <div class="mb-4">
+                <p class="text-sm text-slate-700 mb-3">This card will be blocked and unassigned from {{ holderLabel(data.card) || 'any holder' }}.</p>
+                <p class="text-sm text-slate-700 mb-3">Use the following code on the gate keypad to <strong>remove</strong> this card:</p>
+                <div class="rounded-lg bg-slate-100 p-3 border border-slate-300">
+                  <div class="text-xs text-slate-500 mb-1">Remove card code</div>
+                  <div class="font-mono text-lg text-slate-800 break-all font-semibold">{{ removeCardCode() }}</div>
+                </div>
+              </div>
+            } @else {
+              <div class="mb-4">
+                <p class="text-sm text-slate-700 mb-3">This card will be unblocked and become available for assignment.</p>
+                <p class="text-sm text-slate-700 mb-3">Use the following code on the gate keypad to <strong>add</strong> this card back:</p>
+                <div class="rounded-lg bg-slate-100 p-3 border border-slate-300">
+                  <div class="text-xs text-slate-500 mb-1">Add card code</div>
+                  <div class="font-mono text-lg text-slate-800 break-all font-semibold">{{ addCardCode() }}</div>
+                </div>
+              </div>
+            }
+
+            <div class="mt-5 flex justify-end gap-2">
+              <button (click)="closeBlockCardModal()" [disabled]="saving()" class="rounded-lg border border-slate-300 px-4 py-2 text-sm hover:bg-slate-50 disabled:opacity-50">Cancel</button>
+              <button (click)="confirmBlockCard()" [disabled]="saving()" [class.bg-red-600]="data.blocked" [class.hover:bg-red-500]="data.blocked" [class.bg-emerald-600]="!data.blocked" [class.hover:bg-emerald-500]="!data.blocked"
+                class="rounded-lg text-white px-4 py-2 text-sm disabled:opacity-50">
+                {{ saving() ? (data.blocked ? 'Blocking…' : 'Unblocking…') : (data.blocked ? 'Block card' : 'Unblock card') }}
+              </button>
+            </div>
+          </section>
+        </div>
+      }
     </div>
   `,
 })
@@ -423,6 +462,8 @@ export class ManageGateCardsComponent implements OnInit {
   showAssignmentModal = signal(false);
   assignmentCard = signal<GateCard | null>(null);
   assignmentApartment = signal('');
+  showBlockCardModal = signal(false);
+  blockCardData = signal<{ card: GateCard; blocked: boolean } | null>(null);
   message = signal('');
   messageType = signal<'success' | 'error'>('success');
   selectedCsvFile: File | null = null;
@@ -563,6 +604,16 @@ export class ManageGateCardsComponent implements OnInit {
     this.assignmentCard.set(null);
   }
 
+  openBlockCardModal(card: GateCard, blocked: boolean) {
+    this.blockCardData.set({ card, blocked });
+    this.showBlockCardModal.set(true);
+  }
+
+  closeBlockCardModal() {
+    this.showBlockCardModal.set(false);
+    this.blockCardData.set(null);
+  }
+
   async saveAssignment() {
     const card = this.assignmentCard();
     const holder = parseGateCardHolder(this.assignmentApartment());
@@ -605,17 +656,22 @@ export class ManageGateCardsComponent implements OnInit {
   }
 
   async setBlocked(card: GateCard, blocked: boolean) {
+    this.openBlockCardModal(card, blocked);
+  }
+
+  async confirmBlockCard() {
+    const data = this.blockCardData();
+    if (!data) return;
+
+    const { card, blocked } = data;
     const holder = gateCardHolderLabel(card);
-    const prompt = blocked
-      ? `Block card ${card.card_id} as lost/stolen?${holder ? ` It will be unassigned from ${holder}.` : ''}`
-      : `Unblock card ${card.card_id}? It will become an unassigned card that can be assigned again.`;
-    if (!confirm(prompt)) return;
 
     this.saving.set(true);
     this.message.set('');
     try {
       const updatedCard = await this.supabase.setGateCardBlocked(card.card_id, blocked);
       this.replaceCard(updatedCard);
+      this.closeBlockCardModal();
       this.messageType.set('success');
       this.message.set(blocked
         ? `Card ${updatedCard.card_id} is blocked${holder ? ` and was unassigned from ${holder}` : ''}.`
