@@ -203,27 +203,20 @@ import { PaymentCollection, collectionColor, collectionName, collectionStatuses 
           <div class="space-y-4">
             <!-- Visitor Name -->
             <div>
-              <label class="block text-xs text-slate-400 mb-1">{{ t.t('visitor.visitor_name') }}</label>
+              <label class="block text-xs text-slate-400 mb-1">{{ t.t('visitor.visitor_name') }} <span class="text-red-400">*</span></label>
               <input [(ngModel)]="visitorForm.visitor_name" class="w-full rounded-lg bg-slate-900 border border-slate-600 text-white px-3 py-2" [placeholder]="t.t('visitor.visitor_name')" />
-            </div>
-            <!-- Gate Selection -->
-            <div>
-              <label class="block text-xs text-slate-400 mb-1">{{ t.t('visitor.select_gate') }}</label>
-              <select [(ngModel)]="visitorForm.gate_id" class="w-full rounded-lg bg-slate-900 border border-slate-600 text-white px-3 py-2">
-                <option value="">{{ t.t('selectOption') }}</option>
-                <option value="613bc93a-4c52-43fe-84d1-86f90bccf2a9">{{ t.t('frontGate') }}</option>
-                <option value="018d7e29-4402-4ded-86f5-b5ca2a5052cf">{{ t.t('backGate') }}</option>
-              </select>
             </div>
             <!-- Valid From -->
             <div>
-              <label class="block text-xs text-slate-400 mb-1">{{ t.t('visitor.date_from') }}</label>
-              <input type="date" [(ngModel)]="visitorForm.date_from" class="w-full rounded-lg bg-slate-900 border border-slate-600 text-white px-3 py-2" />
+              <label class="block text-xs text-slate-400 mb-1">{{ t.t('visitor.date_from') }} <span class="text-red-400">*</span></label>
+              <input type="date" [(ngModel)]="visitorForm.date_from" [min]="getTodayDate()" [max]="getMaxDateFrom()" class="w-full rounded-lg bg-slate-900 border border-slate-600 text-white px-3 py-2" />
+              <p class="text-xs text-slate-500 mt-1">{{ t.t('visitor.date_from_help') }}</p>
             </div>
             <!-- Valid Until -->
             <div>
-              <label class="block text-xs text-slate-400 mb-1">{{ t.t('visitor.date_to') }}</label>
-              <input type="date" [(ngModel)]="visitorForm.date_to" class="w-full rounded-lg bg-slate-900 border border-slate-600 text-white px-3 py-2" />
+              <label class="block text-xs text-slate-400 mb-1">{{ t.t('visitor.date_to') }} <span class="text-red-400">*</span></label>
+              <input type="date" [(ngModel)]="visitorForm.date_to" [min]="visitorForm.date_from || getTodayDate()" [max]="getMaxDateTo()" [disabled]="!visitorForm.date_from" class="w-full rounded-lg bg-slate-900 border border-slate-600 text-white px-3 py-2 disabled:opacity-50 disabled:cursor-not-allowed" />
+              <p class="text-xs text-slate-500 mt-1">{{ t.t('visitor.date_to_help') }}</p>
             </div>
             <!-- Max Entries -->
             <div>
@@ -239,8 +232,8 @@ import { PaymentCollection, collectionColor, collectionName, collectionStatuses 
           }
           <div class="flex justify-end gap-3 mt-6">
             <button type="button" (click)="closeVisitorRequest()" class="px-4 py-2 rounded-lg border border-slate-600 text-slate-300 text-sm">{{ t.t('close') }}</button>
-            <button type="button" (click)="submitVisitorRequest()" [disabled]="visitorRequestSaving()"
-              class="px-4 py-2 rounded-lg bg-purple-600 text-white text-sm disabled:opacity-50">
+            <button type="button" (click)="submitVisitorRequest()" [disabled]="visitorRequestSaving() || !isDateRangeValid() || !visitorForm.visitor_name"
+              class="px-4 py-2 rounded-lg bg-purple-600 text-white text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:bg-purple-500">
               {{ visitorRequestSaving() ? t.t('saving') : t.t('submitForReview') }}
             </button>
           </div>
@@ -263,11 +256,96 @@ export class ResidentComponent implements OnInit {
   infoForm: ResidentInfoApproval = { apt_number: '', is_rented: false };
   visitorForm = {
     visitor_name: '',
-    gate_id: '',
     date_from: '',
     date_to: '',
     max_entries: 1,
   };
+
+  /**
+   * Determine gate based on apartment number.
+   * Apartments 007, 008, 009, 010, 107, 108, 109, 110, 207, 208, 209, 210, 307, 308, 309, 310 → Front Gate
+   * All others → Back Gate
+   */
+  private getGateForApartment(aptNumber: string): string {
+    const num = parseInt(aptNumber, 10);
+    const lastDigits = num % 100;
+    if ([7, 8, 9, 10].includes(lastDigits)) {
+      return '613bc93a-4c52-43fe-84d1-86f90bccf2a9'; // Front Gate
+    }
+    return '018d7e29-4402-4ded-86f5-b5ca2a5052cf'; // Back Gate
+  }
+
+  /**
+   * Check if date is valid for visitor form
+   */
+  isDateRangeValid(): boolean {
+    if (!this.visitorForm.date_from || !this.visitorForm.date_to) {
+      return false;
+    }
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    
+    const dateFrom = new Date(this.visitorForm.date_from);
+    dateFrom.setHours(0, 0, 0, 0);
+    
+    const dateTo = new Date(this.visitorForm.date_to);
+    dateTo.setHours(0, 0, 0, 0);
+
+    // date_from can't be before today
+    if (dateFrom < today) {
+      return false;
+    }
+
+    // date_from can't be more than 1 week from today
+    const maxFromDate = new Date(today);
+    maxFromDate.setDate(maxFromDate.getDate() + 7);
+    if (dateFrom > maxFromDate) {
+      return false;
+    }
+
+    // date_to must be after date_from
+    if (dateTo <= dateFrom) {
+      return false;
+    }
+
+    // date_to can't be more than 1 week after date_from
+    const maxToDate = new Date(dateFrom);
+    maxToDate.setDate(maxToDate.getDate() + 7);
+    if (dateTo > maxToDate) {
+      return false;
+    }
+
+    return true;
+  }
+
+  /**
+   * Get max allowed date for dateTo
+   */
+  getMaxDateTo(): string {
+    if (!this.visitorForm.date_from) {
+      return '';
+    }
+    const dateFrom = new Date(this.visitorForm.date_from);
+    dateFrom.setDate(dateFrom.getDate() + 7);
+    return dateFrom.toISOString().split('T')[0];
+  }
+
+  /**
+   * Get today's date
+   */
+  getTodayDate(): string {
+    return new Date().toISOString().split('T')[0];
+  }
+
+  /**
+   * Get max allowed date for dateFrom (today + 7 days)
+   */
+  getMaxDateFrom(): string {
+    const date = new Date();
+    date.setDate(date.getDate() + 7);
+    return date.toISOString().split('T')[0];
+  }
   requestSaving = signal(false);
   requestMessage = signal('');
   requestError = signal('');
@@ -375,7 +453,6 @@ export class ResidentComponent implements OnInit {
     this.showVisitorRequest.set(true);
     this.visitorForm = {
       visitor_name: '',
-      gate_id: '',
       date_from: '',
       date_to: '',
       max_entries: 1,
@@ -393,8 +470,14 @@ export class ResidentComponent implements OnInit {
     this.visitorRequestMessage.set('');
     this.visitorRequestError.set('');
     
-    if (!this.visitorForm.visitor_name || !this.visitorForm.gate_id || !this.visitorForm.date_from || !this.visitorForm.date_to) {
+    if (!this.visitorForm.visitor_name || !this.visitorForm.date_from || !this.visitorForm.date_to) {
       this.visitorRequestError.set(this.t.t('validationRequired'));
+      this.visitorRequestSaving.set(false);
+      return;
+    }
+
+    if (!this.isDateRangeValid()) {
+      this.visitorRequestError.set(this.t.t('visitor.invalid_date_range'));
       this.visitorRequestSaving.set(false);
       return;
     }
@@ -408,10 +491,13 @@ export class ResidentComponent implements OnInit {
         return;
       }
 
+      // Auto-determine gate based on apartment number
+      const gateId = this.getGateForApartment(apartment.apt_number);
+
       await this.supabase.createVisitorInvitation({
         apartment_number: parseInt(apartment.apt_number, 10),
         visitor_name: this.visitorForm.visitor_name,
-        gate_id: this.visitorForm.gate_id,
+        gate_id: gateId,
         date_from: this.visitorForm.date_from,
         date_to: this.visitorForm.date_to,
         max_entries: this.visitorForm.max_entries,

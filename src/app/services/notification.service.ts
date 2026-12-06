@@ -36,16 +36,26 @@ export class NotificationService {
    * Show a browser notification.
    */
   notify(title: string, options?: NotificationOptions): void {
-    if (!('Notification' in window) || Notification.permission !== 'granted') {
-      console.log('Notification permission not granted', title);
+    if (!('Notification' in window)) {
+      console.warn('Browser does not support notifications');
       return;
     }
 
-    new Notification(title, {
-      icon: '/building-icon.png',
-      badge: '/building-badge.png',
-      ...options,
-    });
+    if (Notification.permission !== 'granted') {
+      console.log('Notification permission not granted');
+      return;
+    }
+
+    try {
+      new Notification(title, {
+        icon: '/building-icon.png',
+        badge: '/building-badge.png',
+        tag: 'building-app-notification',
+        ...options,
+      });
+    } catch (error) {
+      console.error('Failed to show notification:', error);
+    }
   }
 
   /**
