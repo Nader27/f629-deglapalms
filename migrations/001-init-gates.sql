@@ -1,36 +1,33 @@
 -- Phase 1: Gate Access Control System - Database Schema
 -- Create all tables for visitor access invitations and audit logging
--- Gate UUIDs are seeded here (immutable - never change via UI)
+-- Gate IDs are random UUIDs generated at creation
+-- QR URLs are based on gate ID: /gate?id=<uuid>
+-- Device configuration handled via environment variables (GATE_DEVICES_CONFIG)
 
 -- ============================================================================
--- Gates Table (Seeded - Immutable)
+-- Gates Table (Immutable IDs)
 -- ============================================================================
--- Gate UUIDs are fixed and committed to version control
--- Physical QR codes on gates hardcode these UUIDs
--- Never change these values or all printed QR codes become invalid
+-- Gate IDs are randomly generated UUIDs (immutable after creation)
+-- QR URLs are computed based on gate ID: /gate?id=<uuid>
+-- Device configuration (Shelly, eWeLink, Tailscale, Mock) is in env vars only
 -- Each apartment uses a specific gate for access
 
 CREATE TABLE IF NOT EXISTS public.gates (
-  id UUID PRIMARY KEY,
-  name TEXT NOT NULL UNIQUE CHECK (name IN ('Front Gate', 'Back Gate')),
-  qr_url TEXT,
-  generated_at TIMESTAMPTZ,
-  print_count INTEGER NOT NULL DEFAULT 0,
-  last_printed_at TIMESTAMPTZ,
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL UNIQUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  
-  CONSTRAINT valid_url CHECK (qr_url IS NULL OR qr_url LIKE 'https://%/gate?id=%')
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Seed gates with fixed UUIDs (immutable)
--- These UUIDs are hardcoded in QR codes on the physical gates
--- Each apartment uses a specific gate for access
-INSERT INTO public.gates (id, name, generated_at, created_at, updated_at) 
+-- Seed gates with random UUIDs
+-- These UUIDs map to physical gates via QR codes
+-- QR URL format: /gate?id=<uuid>
+-- Device config: See environment variable GATE_DEVICES_CONFIG
+INSERT INTO public.gates (name, created_at, updated_at) 
 VALUES 
-  ('550e8400-e29b-41d4-a716-446655440000', 'Front Gate', NOW(), NOW(), NOW()),
-  ('550e8400-e29b-41d4-a716-446655440001', 'Back Gate', NOW(), NOW(), NOW())
-ON CONFLICT (id) DO NOTHING;
+  ('Front Gate', NOW(), NOW()),
+  ('Back Gate', NOW(), NOW())
+ON CONFLICT (name) DO NOTHING;
 
 -- ============================================================================
 -- Visitor Invitations Table (Merged Request + Invitation)
@@ -39,19 +36,18 @@ ON CONFLICT (id) DO NOTHING;
 -- Admin reviews and approves/declines
 -- Once approved, PIN is generated and invitation is active
 -- Single unified table avoids duplication
+-- Privacy-conscious: no visitor_phone or request_reason stored
 
 CREATE TABLE IF NOT EXISTS public.visitor_invitations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   apartment_number INTEGER NOT NULL,
   visitor_name TEXT NOT NULL,
-  visitor_phone TEXT,
   gate_id UUID NOT NULL REFERENCES public.gates(id) ON DELETE CASCADE,
   pin_code TEXT UNIQUE,
   date_from DATE NOT NULL,
   date_to DATE NOT NULL,
   max_entries INTEGER NOT NULL,
   entries_used INTEGER NOT NULL DEFAULT 0,
-  request_reason TEXT,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'declined')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_by UUID,
@@ -73,28 +69,6 @@ CREATE INDEX idx_visitor_invitations_gate_id ON public.visitor_invitations(gate_
 CREATE INDEX idx_visitor_invitations_apartment ON public.visitor_invitations(apartment_number);
 CREATE INDEX idx_visitor_invitations_date_from ON public.visitor_invitations(date_from);
 CREATE INDEX idx_visitor_invitations_created_at ON public.visitor_invitations(created_at DESC);
-
--- ============================================================================
--- Gate Devices Table (Device Configuration)
--- ============================================================================
--- Maps each gate to its physical device (Shelly, eWeLink, etc.)
--- Device auth keys stored in Supabase Secrets vault (never in .env)
-
-CREATE TABLE IF NOT EXISTS public.gate_devices (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  gate_id UUID NOT NULL UNIQUE REFERENCES public.gates(id) ON DELETE CASCADE,
-  device_type TEXT NOT NULL CHECK (device_type IN ('shelly', 'ewelink', 'tailscale', 'mock')),
-  device_id TEXT,
-  region TEXT,
-  inching_duration_ms INTEGER NOT NULL DEFAULT 1000,
-  config_json JSONB,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  
-  CONSTRAINT valid_duration CHECK (inching_duration_ms > 0 AND inching_duration_ms <= 5000)
-);
-
-CREATE INDEX idx_gate_devices_device_type ON public.gate_devices(device_type);
 
 -- ============================================================================
 -- Gate Access Logs Table (Audit Trail)
@@ -182,13 +156,6 @@ CREATE POLICY "visitor_invitations_admin_all" ON public.visitor_invitations
   USING (auth.role() = 'authenticated')
   WITH CHECK (auth.role() = 'authenticated');
 
--- Gate Devices: Authenticated only (sensitive device config)
-ALTER TABLE public.gate_devices ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY "gate_devices_authenticated_only" ON public.gate_devices
-  FOR SELECT
-  USING (auth.role() = 'authenticated');
-
 -- Access Logs: Authenticated only (admin audit trail)
 ALTER TABLE public.gate_access_logs ENABLE ROW LEVEL SECURITY;
 
@@ -213,6 +180,5 @@ CREATE POLICY "admin_notifications_own" ON public.admin_notifications
 -- ============================================================================
 -- SELECT * FROM public.gates;
 -- SELECT * FROM public.visitor_invitations;
--- SELECT * FROM public.gate_devices;
 -- SELECT * FROM public.gate_access_logs;
 -- SELECT * FROM public.admin_notifications;
