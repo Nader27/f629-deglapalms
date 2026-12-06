@@ -15,20 +15,24 @@ export class NotificationService {
    */
   async requestNotificationPermission(): Promise<boolean> {
     if (!('Notification' in window)) {
-      console.warn('Browser does not support notifications');
+      console.warn('[NotificationService] Browser does not support notifications');
       return false;
     }
 
     if (Notification.permission === 'granted') {
+      console.log('[NotificationService] Notification permission already granted');
       return true;
     }
 
     if (Notification.permission !== 'denied' && !this.notificationPermissionRequested) {
       this.notificationPermissionRequested = true;
+      console.log('[NotificationService] Requesting notification permission...');
       const permission = await Notification.requestPermission();
+      console.log('[NotificationService] Notification permission result:', permission);
       return permission === 'granted';
     }
 
+    console.log('[NotificationService] Notification permission already denied');
     return false;
   }
 
@@ -37,24 +41,31 @@ export class NotificationService {
    */
   notify(title: string, options?: NotificationOptions): void {
     if (!('Notification' in window)) {
-      console.warn('Browser does not support notifications');
+      console.warn('[NotificationService] Browser does not support notifications');
       return;
     }
 
     if (Notification.permission !== 'granted') {
-      console.log('Notification permission not granted');
+      console.warn('[NotificationService] Notification permission not granted. Current permission:', Notification.permission);
       return;
     }
 
     try {
-      new Notification(title, {
+      const notification = new Notification(title, {
         icon: '/building-icon.png',
         badge: '/building-badge.png',
         tag: 'building-app-notification',
         ...options,
       });
+      console.log('[NotificationService] Notification sent:', title);
+      
+      // Handle notification events
+      notification.onclick = () => {
+        console.log('[NotificationService] Notification clicked:', title);
+        window.focus();
+      };
     } catch (error) {
-      console.error('Failed to show notification:', error);
+      console.error('[NotificationService] Failed to show notification:', error);
     }
   }
 
@@ -64,15 +75,18 @@ export class NotificationService {
    */
   subscribeToApprovalRequests(onNewRequest: (count: number) => void): void {
     if (this.approvalsChannel) {
-      return; // Already subscribed
+      console.log('[NotificationService] Already subscribed to approval requests');
+      return;
     }
 
+    console.log('[NotificationService] Subscribing to approval requests...');
     this.approvalsChannel = this.supabase.client
       .channel('resident_info_approvals')
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'resident_info_approvals' },
         (payload) => {
+          console.log('[NotificationService] New approval request received:', payload);
           const approval = payload.new as ResidentInfoApproval;
           this.notify('New Resident Info Request', {
             body: `Apartment ${approval.apt_number} has submitted a request to update resident information.`,
@@ -84,7 +98,7 @@ export class NotificationService {
         }
       )
       .subscribe((status) => {
-        console.log('Approvals channel subscription status:', status);
+        console.log('[NotificationService] Approvals channel subscription status:', status);
       });
   }
 
@@ -116,18 +130,22 @@ export class NotificationService {
    */
   subscribeToVisitorInvitations(onNewInvitation: (count: number) => void): void {
     if (this.visitorInvitationsChannel) {
-      return; // Already subscribed
+      console.log('[NotificationService] Already subscribed to visitor invitations');
+      return;
     }
 
+    console.log('[NotificationService] Subscribing to visitor invitations...');
     this.visitorInvitationsChannel = this.supabase.client
       .channel('visitor_invitations')
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'visitor_invitations' },
         (payload) => {
+          console.log('[NotificationService] New visitor invitation received:', payload);
           const invitation = payload.new as any;
+          const gateName = invitation.gate_id === '613bc93a-4c52-43fe-84d1-86f90bccf2a9' ? 'Front Gate' : 'Back Gate';
           this.notify('New Visitor Invitation Request', {
-            body: `Apartment ${invitation.apartment_number}: ${invitation.visitor_name} requests access to ${invitation.gate_id === '613bc93a-4c52-43fe-84d1-86f90bccf2a9' ? 'Front Gate' : 'Back Gate'}`,
+            body: `Apartment ${invitation.apartment_number}: ${invitation.visitor_name} requests access to ${gateName}`,
             tag: 'visitor-invitation-request',
             requireInteraction: true,
           });
@@ -136,7 +154,7 @@ export class NotificationService {
         }
       )
       .subscribe((status) => {
-        console.log('Visitor invitations channel subscription status:', status);
+        console.log('[NotificationService] Visitor invitations channel subscription status:', status);
       });
   }
 

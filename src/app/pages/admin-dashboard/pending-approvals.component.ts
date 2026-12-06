@@ -204,14 +204,24 @@ export class PendingApprovalsComponent implements OnInit, OnDestroy {
 
   async ngOnInit() {
     // Request notification permission for approval alerts
-    await this.notifications.requestNotificationPermission();
+    console.log('[PendingApprovals] Requesting notification permission...');
+    const hasPermission = await this.notifications.requestNotificationPermission();
+    console.log('[PendingApprovals] Notification permission:', hasPermission ? 'GRANTED' : 'DENIED');
 
     this.loadApprovals();
     this.loadVisitorInvitations();
 
     // Subscribe to real-time updates
-    this.notifications.subscribeToApprovalRequests(() => this.loadApprovals());
-    this.notifications.subscribeToVisitorInvitations(() => this.loadVisitorInvitations());
+    console.log('[PendingApprovals] Setting up approval request subscriptions...');
+    this.notifications.subscribeToApprovalRequests((count) => {
+      console.log('[PendingApprovals] New approval requests count:', count);
+      this.loadApprovals();
+    });
+    
+    this.notifications.subscribeToVisitorInvitations((count) => {
+      console.log('[PendingApprovals] New visitor invitations count:', count);
+      this.loadVisitorInvitations();
+    });
   }
 
   ngOnDestroy() {
