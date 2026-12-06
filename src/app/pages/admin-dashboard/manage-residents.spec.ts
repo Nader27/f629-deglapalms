@@ -46,6 +46,7 @@ describe('ManageResidentsComponent payment collections', () => {
       uploadReceipt: vi.fn(),
     };
     notifications = {
+      requestNotificationPermission: vi.fn().mockResolvedValue(true),
       subscribeToApprovalRequests: vi.fn(),
       unsubscribeFromApprovalRequests: vi.fn(),
     };

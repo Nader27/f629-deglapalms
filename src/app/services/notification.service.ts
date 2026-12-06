@@ -73,6 +73,10 @@ export class NotificationService {
    * Subscribe to new resident info approval requests.
    * Triggers a notification when a new request is added.
    */
+  /**
+   * Subscribe to new approval requests (resident info updates).
+   * Triggers a notification when a resident submits an info update request.
+   */
   subscribeToApprovalRequests(onNewRequest: (count: number) => void): void {
     if (this.approvalsChannel) {
       console.log('[NotificationService] Already subscribed to approval requests');
@@ -80,26 +84,42 @@ export class NotificationService {
     }
 
     console.log('[NotificationService] Subscribing to approval requests...');
-    this.approvalsChannel = this.supabase.client
-      .channel('resident_info_approvals')
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'resident_info_approvals' },
-        (payload) => {
-          console.log('[NotificationService] New approval request received:', payload);
-          const approval = payload.new as ResidentInfoApproval;
-          this.notify('New Resident Info Request', {
-            body: `Apartment ${approval.apt_number} has submitted a request to update resident information.`,
-            tag: 'approval-request',
-            requireInteraction: true,
-          });
-          // Reload approvals count
-          this.getApprovalCount().then(count => onNewRequest(count));
-        }
-      )
-      .subscribe((status) => {
-        console.log('[NotificationService] Approvals channel subscription status:', status);
-      });
+    try {
+      this.approvalsChannel = this.supabase.client
+        .channel('public:resident_info_approvals', {
+          config: {
+            broadcast: { self: true },
+            presence: { key: 'notifications' }
+          }
+        })
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'resident_info_approvals' },
+          (payload) => {
+            console.log('[NotificationService] ✅ DATABASE CHANGE RECEIVED - New approval request:', payload);
+            const approval = payload.new as ResidentInfoApproval;
+            this.notify('New Resident Info Request', {
+              body: `Apartment ${approval.apt_number} has submitted a request to update resident information.`,
+              tag: 'approval-request',
+              requireInteraction: true,
+            });
+            // Reload approvals count
+            this.getApprovalCount().then(count => onNewRequest(count));
+          }
+        )
+        .subscribe((status) => {
+          console.log('[NotificationService] Approvals channel subscription status:', status);
+          if (status === 'SUBSCRIBED') {
+            console.log('[NotificationService] ✅ Successfully subscribed to resident_info_approvals table');
+          } else if (status === 'CHANNEL_ERROR') {
+            console.error('[NotificationService] ❌ Channel error subscribing to resident_info_approvals');
+          } else if (status === 'TIMED_OUT') {
+            console.error('[NotificationService] ❌ Subscription timed out for resident_info_approvals');
+          }
+        });
+    } catch (error) {
+      console.error('[NotificationService] ❌ Error subscribing to approval requests:', error);
+    }
   }
 
   /**
@@ -135,27 +155,43 @@ export class NotificationService {
     }
 
     console.log('[NotificationService] Subscribing to visitor invitations...');
-    this.visitorInvitationsChannel = this.supabase.client
-      .channel('visitor_invitations')
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'visitor_invitations' },
-        (payload) => {
-          console.log('[NotificationService] New visitor invitation received:', payload);
-          const invitation = payload.new as any;
-          const gateName = invitation.gate_id === '613bc93a-4c52-43fe-84d1-86f90bccf2a9' ? 'Front Gate' : 'Back Gate';
-          this.notify('New Visitor Invitation Request', {
-            body: `Apartment ${invitation.apartment_number}: ${invitation.visitor_name} requests access to ${gateName}`,
-            tag: 'visitor-invitation-request',
-            requireInteraction: true,
-          });
-          // Reload invitations count
-          this.getVisitorInvitationCount().then(count => onNewInvitation(count));
-        }
-      )
-      .subscribe((status) => {
-        console.log('[NotificationService] Visitor invitations channel subscription status:', status);
-      });
+    try {
+      this.visitorInvitationsChannel = this.supabase.client
+        .channel('public:visitor_invitations', {
+          config: {
+            broadcast: { self: true },
+            presence: { key: 'notifications' }
+          }
+        })
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'visitor_invitations' },
+          (payload) => {
+            console.log('[NotificationService] ✅ DATABASE CHANGE RECEIVED - New visitor invitation:', payload);
+            const invitation = payload.new as any;
+            const gateName = invitation.gate_id === '613bc93a-4c52-43fe-84d1-86f90bccf2a9' ? 'Front Gate' : 'Back Gate';
+            this.notify('New Visitor Invitation Request', {
+              body: `Apartment ${invitation.apartment_number}: ${invitation.visitor_name} requests access to ${gateName}`,
+              tag: 'visitor-invitation-request',
+              requireInteraction: true,
+            });
+            // Reload invitations count
+            this.getVisitorInvitationCount().then(count => onNewInvitation(count));
+          }
+        )
+        .subscribe((status) => {
+          console.log('[NotificationService] Visitor invitations channel subscription status:', status);
+          if (status === 'SUBSCRIBED') {
+            console.log('[NotificationService] ✅ Successfully subscribed to visitor_invitations table');
+          } else if (status === 'CHANNEL_ERROR') {
+            console.error('[NotificationService] ❌ Channel error subscribing to visitor_invitations');
+          } else if (status === 'TIMED_OUT') {
+            console.error('[NotificationService] ❌ Subscription timed out for visitor_invitations');
+          }
+        });
+    } catch (error) {
+      console.error('[NotificationService] ❌ Error subscribing to visitor invitations:', error);
+    }
   }
 
   /**

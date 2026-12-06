@@ -201,6 +201,16 @@ import { PaymentCollection, collectionColor, collectionName, collectionStatuses 
         <div class="bg-slate-800 border border-slate-700 rounded-xl p-5 w-full max-w-md" (click)="$event.stopPropagation()">
           <h2 class="text-lg font-bold text-white mb-4">{{ t.t('visitor.create_invitation') }}</h2>
           <div class="space-y-4">
+            <!-- Apartment Selection -->
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">{{ t.t('visitor.apartment') }} <span class="text-red-400">*</span></label>
+              <select [(ngModel)]="visitorForm.apartment_number" class="w-full rounded-lg bg-slate-900 border border-slate-600 text-white px-3 py-2">
+                <option [value]="null">{{ t.t('selectOption') }}</option>
+                @for (apt of apartments(); track apt.apt_number) {
+                  <option [value]="apt.apt_number">{{ apt.apt_number }}</option>
+                }
+              </select>
+            </div>
             <!-- Visitor Name -->
             <div>
               <label class="block text-xs text-slate-400 mb-1">{{ t.t('visitor.visitor_name') }} <span class="text-red-400">*</span></label>
@@ -232,7 +242,7 @@ import { PaymentCollection, collectionColor, collectionName, collectionStatuses 
           }
           <div class="flex justify-end gap-3 mt-6">
             <button type="button" (click)="closeVisitorRequest()" class="px-4 py-2 rounded-lg border border-slate-600 text-slate-300 text-sm">{{ t.t('close') }}</button>
-            <button type="button" (click)="submitVisitorRequest()" [disabled]="visitorRequestSaving() || !isDateRangeValid() || !visitorForm.visitor_name"
+            <button type="button" (click)="submitVisitorRequest()" [disabled]="visitorRequestSaving() || !isDateRangeValid() || !visitorForm.visitor_name || !visitorForm.apartment_number"
               class="px-4 py-2 rounded-lg bg-purple-600 text-white text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:bg-purple-500">
               {{ visitorRequestSaving() ? t.t('saving') : t.t('submitForReview') }}
             </button>
@@ -255,6 +265,7 @@ export class ResidentComponent implements OnInit {
   editing = signal<Apartment | null>(null);
   infoForm: ResidentInfoApproval = { apt_number: '', is_rented: false };
   visitorForm = {
+    apartment_number: null as string | null,
     visitor_name: '',
     date_from: '',
     date_to: '',
@@ -274,10 +285,6 @@ export class ResidentComponent implements OnInit {
     }
     return '018d7e29-4402-4ded-86f5-b5ca2a5052cf'; // Back Gate
   }
-
-  /**
-   * Check if date is valid for visitor form
-   */
   isDateRangeValid(): boolean {
     if (!this.visitorForm.date_from || !this.visitorForm.date_to) {
       return false;
@@ -451,7 +458,10 @@ export class ResidentComponent implements OnInit {
 
   openVisitorRequest() {
     this.showVisitorRequest.set(true);
+    // Try to restore apartment from session
+    const savedApt = sessionStorage.getItem('resident_apartment');
     this.visitorForm = {
+      apartment_number: savedApt || null,
       visitor_name: '',
       date_from: '',
       date_to: '',
@@ -465,12 +475,26 @@ export class ResidentComponent implements OnInit {
     this.showVisitorRequest.set(false);
   }
 
+  /**
+   * Determine gate ID based on apartment number.
+   * Apartments X07, X08, X09, X10 → Front Gate
+   * All others → Back Gate
+   * This is called from backend, but frontend can use same logic.
+   */
+  private getGateIdForApartment(aptNumber: number): string {
+    const lastDigits = aptNumber % 100;
+    if ([7, 8, 9, 10].includes(lastDigits)) {
+      return '613bc93a-4c52-43fe-84d1-86f90bccf2a9'; // Front Gate
+    }
+    return '018d7e29-4402-4ded-86f5-b5ca2a5052cf'; // Back Gate
+  }
+
   async submitVisitorRequest() {
     this.visitorRequestSaving.set(true);
     this.visitorRequestMessage.set('');
     this.visitorRequestError.set('');
     
-    if (!this.visitorForm.visitor_name || !this.visitorForm.date_from || !this.visitorForm.date_to) {
+    if (!this.visitorForm.apartment_number || !this.visitorForm.visitor_name || !this.visitorForm.date_from || !this.visitorForm.date_to) {
       this.visitorRequestError.set(this.t.t('validationRequired'));
       this.visitorRequestSaving.set(false);
       return;
@@ -483,19 +507,16 @@ export class ResidentComponent implements OnInit {
     }
 
     try {
-      // Get the apartment number from the first apartment (resident's own apartment)
-      const apartment = this.apartments()[0];
-      if (!apartment) {
-        this.visitorRequestError.set(this.t.t('apartmentNotFound'));
-        this.visitorRequestSaving.set(false);
-        return;
-      }
+      const aptNumber = parseInt(this.visitorForm.apartment_number, 10);
+      
+      // Store apartment in session for returning residents (no login needed)
+      sessionStorage.setItem('resident_apartment', this.visitorForm.apartment_number);
 
-      // Auto-determine gate based on apartment number
-      const gateId = this.getGateForApartment(apartment.apt_number);
+      // Determine gate based on apartment number (backend should validate this too)
+      const gateId = this.getGateIdForApartment(aptNumber);
 
       await this.supabase.createVisitorInvitation({
-        apartment_number: parseInt(apartment.apt_number, 10),
+        apartment_number: aptNumber,
         visitor_name: this.visitorForm.visitor_name,
         gate_id: gateId,
         date_from: this.visitorForm.date_from,
