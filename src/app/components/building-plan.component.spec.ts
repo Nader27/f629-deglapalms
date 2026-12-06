@@ -4,8 +4,8 @@ import { TranslationService } from '../services/translation.service';
 import { Apartment, generateBuildingLayout } from '../models/building';
 import { PaymentCollection } from '../models/payments';
 
-const gate: PaymentCollection = { id: 1, name_key: 'collectionSlot1', amount: 2000, is_active: true, updated_at: new Date().toISOString() };
-const cameras: PaymentCollection = { id: 2, name_key: 'collectionSlot2', amount: 1000, is_active: true, updated_at: new Date().toISOString() };
+const gate: PaymentCollection = { id: 1, name_en: 'Gate', name_ar: 'البوابة', amount: 2000, is_active: true };
+const cameras: PaymentCollection = { id: 2, name_en: 'Building Cameras', name_ar: 'كاميرات المبنى', amount: 1000, is_active: true };
 
 describe('BuildingPlanComponent payment checks', () => {
   let fixture: ComponentFixture<BuildingPlanComponent>;
@@ -46,8 +46,8 @@ describe('BuildingPlanComponent payment checks', () => {
   });
 
   it('shows one coloured check per collection the apartment has covered', () => {
-    expect(checks(fullyPaid)).toEqual(['Gate Access Fee', 'Building Cameras']);
-    expect(checks(partlyPaid)).toEqual(['Gate Access Fee']);
+    expect(checks(fullyPaid)).toEqual(['Gate', 'Building Cameras']);
+    expect(checks(partlyPaid)).toEqual(['Gate']);
     expect(checks(unpaid)).toEqual([]);
     const [gateBadge, camerasBadge] = Array.from(tile(fullyPaid).querySelectorAll('span[title]')) as HTMLElement[];
     expect(gateBadge.className).toContain('bg-emerald-500');
@@ -56,13 +56,13 @@ describe('BuildingPlanComponent payment checks', () => {
 
   it('lists every collection status in the apartment modal with the remaining pay amount', () => {
     const modal = open(partlyPaid);
-    expect(modal).toContain('Gate Access Fee ✓ Paid 2000 LE');
+    expect(modal).toContain('Gate ✓ Paid 2000 LE');
     expect(modal).toContain('Building Cameras Paid 400 of 1000 LE');
     expect(modal).toContain('Pay Maintenance (600 LE)');
   });
 
   it('shows unpaid amounts and hides the pay button for a fully paid apartment', () => {
-    expect(open(unpaid)).toContain('Gate Access Fee Unpaid (2000 LE)');
+    expect(open(unpaid)).toContain('Gate Unpaid (2000 LE)');
     fixture.componentInstance.closeModal();
     fixture.detectChanges();
     expect(open(fullyPaid)).not.toContain('Pay Maintenance');
@@ -71,14 +71,14 @@ describe('BuildingPlanComponent payment checks', () => {
   it('uses Arabic collection names when the language is Arabic', () => {
     t.lang.set('ar');
     fixture.detectChanges();
-    expect(checks(fullyPaid)).toEqual(['رسم دخول البوابة', 'كاميرات المبنى']);
+    expect(checks(fullyPaid)).toEqual(['البوابة', 'كاميرات المبنى']);
     expect(open(partlyPaid)).toContain('كاميرات المبنى تم دفع 400 من 1000 جنيه');
   });
 
   it('ignores inactive collections', () => {
     fixture.componentRef.setInput('collections', [gate, { ...cameras, is_active: false }]);
     fixture.detectChanges();
-    expect(checks(partlyPaid)).toEqual(['Gate Access Fee']);
+    expect(checks(partlyPaid)).toEqual(['Gate']);
     expect(open(partlyPaid)).not.toContain('Pay Maintenance');
   });
 });

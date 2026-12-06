@@ -6,8 +6,8 @@ import { TranslationService } from '../../services/translation.service';
 import { generateBuildingLayout } from '../../models/building';
 import { PaymentCollection } from '../../models/payments';
 
-const gate: PaymentCollection = { id: 1, name_key: 'collectionSlot1', amount: 2000, is_active: true };
-const cameras: PaymentCollection = { id: 2, name_key: 'collectionSlot2', amount: 1000, is_active: true };
+const gate: PaymentCollection = { id: 1, name_en: 'Gate', name_ar: 'البوابة', amount: 2000, is_active: true };
+const cameras: PaymentCollection = { id: 2, name_en: 'Building Cameras', name_ar: 'كاميرات المبنى', amount: 1000, is_active: true };
 
 describe('ResidentComponent payment progress', () => {
   let fixture: ComponentFixture<ResidentComponent>;
@@ -49,9 +49,9 @@ describe('ResidentComponent payment progress', () => {
   });
 
   it('computes a separate progress bar per active collection', () => {
-    expect(component.progress().map(p => [p.collection.name_key, p.paid, p.total])).toEqual([
-      ['collectionSlot1', 2, total],
-      ['collectionSlot2', 1, total],
+    expect(component.progress().map(p => [p.collection.name_en, p.paid, p.total])).toEqual([
+      ['Gate', 2, total],
+      ['Building Cameras', 1, total],
     ]);
     const bars = fixture.nativeElement.querySelectorAll('.h-2 > div') as NodeListOf<HTMLElement>;
     expect(bars).toHaveLength(2);
@@ -63,15 +63,15 @@ describe('ResidentComponent payment progress', () => {
   });
 
   it('shows the fees summary and legend in English', () => {
-    expect(text()).toContain('Per apartment: Gate Access Fee 2000 LE · Building Cameras 1000 LE · Total 3000 LE');
-    expect(text()).toContain('Paid Gate Access Fee');
+    expect(text()).toContain('Per apartment: Gate 2000 LE · Building Cameras 1000 LE · Total 3000 LE');
+    expect(text()).toContain('Paid Gate');
     expect(text()).toContain('Paid Building Cameras');
   });
 
   it('switches collection names, summary and progress labels to Arabic', () => {
     t.lang.set('ar');
     fixture.detectChanges();
-    expect(text()).toContain('المطلوب من كل شقة: رسم دخول البوابة 2000 LE · كاميرات المبنى 1000 LE · الإجمالي 3000 جنيه');
+    expect(text()).toContain('المطلوب من كل شقة: البوابة 2000 LE · كاميرات المبنى 1000 LE · الإجمالي 3000 جنيه');
     expect(text()).toContain(`2 من ${total} تم السداد`);
     expect(fixture.nativeElement.querySelector('[dir]').getAttribute('dir')).toBe('rtl');
   });
@@ -80,7 +80,7 @@ describe('ResidentComponent payment progress', () => {
     component.finance.setCollections([gate, { ...cameras, is_active: false }]);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelectorAll('.h-2 > div')).toHaveLength(1);
-    expect(text()).toContain('Per apartment: Gate Access Fee 2000 LE');
+    expect(text()).toContain('Per apartment: Gate 2000 LE');
     expect(text()).not.toContain('Total 3000');
   });
 

@@ -278,7 +278,7 @@ export class BuildingPlanComponent {
   }
 
   name(collection: PaymentCollection): string {
-    return collectionName(collection, (key) => this.t.t(key));
+    return collectionName(collection, this.t.lang());
   }
 
   visibleBlocks = computed(() => BLOCKS_TOP_TO_BOTTOM);

@@ -7,8 +7,8 @@ import { FinanceService } from '../../services/finance.service';
 import { Apartment } from '../../models/building';
 import { PaymentCollection } from '../../models/payments';
 
-const gate: PaymentCollection = { id: 1, name_key: 'collectionSlot1', amount: 2000, is_active: true, updated_at: new Date().toISOString() };
-const cameras: PaymentCollection = { id: 2, name_key: 'collectionSlot2', amount: 1000, is_active: true, updated_at: new Date().toISOString() };
+const gate: PaymentCollection = { id: 1, name_en: 'Gate', name_ar: 'البوابة', amount: 2000, is_active: true };
+const cameras: PaymentCollection = { id: 2, name_en: 'Building Cameras', name_ar: 'كاميرات المبنى', amount: 1000, is_active: true };
 
 function apartment(apt_number: string, has_paid = false): Apartment {
   return { apt_number, floor: 'Ground', block: 'North', is_rented: false, has_paid };
@@ -72,9 +72,9 @@ describe('ManageResidentsComponent payment collections', () => {
   afterEach(() => confirmSpy.mockRestore());
 
   it('loads the collections into editable rows and summarises all fees in the header', () => {
-    expect(component.collectionForms().map(f => [f.id, f.name_key, f.saved])).toEqual([[1, 'collectionSlot1', true], [2, 'collectionSlot2', true]]);
+    expect(component.collectionForms().map(f => [f.id, f.name_en, f.saved])).toEqual([[1, 'Gate', true], [2, 'Building Cameras', true]]);
     expect(text()).toContain('Payment collections (2 / 3)');
-    expect(text()).toContain('Per apartment: Gate Access Fee 2000 LE · Building Cameras 1000 LE (total 3000 LE)');
+    expect(text()).toContain('Per apartment: Gate 2000 LE · Building Cameras 1000 LE (total 3000 LE)');
   });
 
   it('only shows Delete on the last collection row', () => {
@@ -83,11 +83,11 @@ describe('ManageResidentsComponent payment collections', () => {
   });
 
   it('shows paid / unpaid stats per collection using the waterfall', () => {
-    expect(component.stats().collections.map(s => [s.collection.name_key, s.paid, s.unpaid])).toEqual([
-      ['collectionSlot1', 2, 1],
-      ['collectionSlot2', 0, 3],
+    expect(component.stats().collections.map(s => [s.collection.name_en, s.paid, s.unpaid])).toEqual([
+      ['Gate', 2, 1],
+      ['Building Cameras', 0, 3],
     ]);
-    expect(text()).toContain('Gate Access Fee (2000 LE)');
+    expect(text()).toContain('Gate (2000 LE)');
     expect(text()).toContain('Building Cameras (1000 LE)');
   });
 
@@ -119,17 +119,19 @@ describe('ManageResidentsComponent payment collections', () => {
     expect(component.collectionForms()).toHaveLength(3);
   });
 
-  it('rejects a collection with a negative amount', async () => {
+  it('rejects a collection without both names or with a negative amount', async () => {
     component.startCollection();
     const draft = component.collectionForms()[2];
-    await component.saveCollection({ ...draft, amount: -1 });
+    await component.saveCollection({ ...draft, name_en: 'Elevator', name_ar: '', amount: 500 });
+    expect(component.collectionError()).toContain('Arabic name');
+    await component.saveCollection({ ...draft, name_en: 'Elevator', name_ar: 'المصعد', amount: -1 });
     expect(component.collectionError()).toContain('non-negative amount');
     expect(supabase['upsertPaymentCollection']).not.toHaveBeenCalled();
   });
 
   it('creates a third collection and updates finance + paid flags', async () => {
     component.startCollection();
-    const draft = { ...component.collectionForms()[2], name_key: 'elevatorSlot', amount: '500' as unknown as number };
+    const draft = { ...component.collectionForms()[2], name_en: 'Elevator', name_ar: 'المصعد', amount: '500' as unknown as number };
     await component.saveCollection(draft);
 
     expect(supabase['upsertPaymentCollection']).toHaveBeenCalledWith(expect.objectContaining({ id: 3, amount: 500 }));
@@ -139,9 +141,9 @@ describe('ManageResidentsComponent payment collections', () => {
   });
 
   it('renaming the first collection updates the header in place', async () => {
-    await component.saveCollection({ ...component.collectionForms()[0], name_key: 'customSlot1' });
+    await component.saveCollection({ ...component.collectionForms()[0], name_en: 'Custom Gate', name_ar: 'بوابة مخصصة' });
     fixture.detectChanges();
-    expect(finance.collections()[0].name_key).toBe('customSlot1');
+    expect(finance.collections()[0].name_en).toBe('Custom Gate');
     expect(text()).toContain('2000 LE');
   });
 
@@ -196,7 +198,7 @@ describe('ManageResidentsComponent payment collections', () => {
     it('starts from the first collection for an apartment with no payments', () => {
       component.openTransaction(apartment('103'));
       fixture.detectChanges();
-      expect(component.transactionForm).toEqual({ title: 'Gate Access Fee - Apt 103', amount: 3000, type: 'income' });
+      expect(component.transactionForm).toEqual({ title: 'Gate - Apt 103', amount: 3000, type: 'income' });
       expect(text()).toContain('Remaining: 3000 LE');
     });
 

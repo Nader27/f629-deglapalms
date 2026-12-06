@@ -2,8 +2,8 @@ import { FinanceService } from './finance.service';
 import { SupabaseService } from './supabase.service';
 import { DEFAULT_PAYMENT_COLLECTIONS, PaymentCollection } from '../models/payments';
 
-const gate: PaymentCollection = { id: 1, name_key: 'collectionSlot1', amount: 2000, is_active: true };
-const cameras: PaymentCollection = { id: 2, name_key: 'collectionSlot2', amount: 1000, is_active: true };
+const gate: PaymentCollection = { id: 1, name_en: 'Gate', name_ar: 'البوابة', amount: 2000, is_active: true };
+const cameras: PaymentCollection = { id: 2, name_en: 'Building Cameras', name_ar: 'كاميرات المبنى', amount: 1000, is_active: true };
 
 function setup(overrides: Partial<Record<keyof SupabaseService, unknown>> = {}) {
   const supabase = {

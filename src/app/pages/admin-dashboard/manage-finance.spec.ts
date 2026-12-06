@@ -4,8 +4,8 @@ import { ManageFinanceComponent } from './manage-finance.component';
 import { SupabaseService } from '../../services/supabase.service';
 import { PaymentCollection } from '../../models/payments';
 
-const gate: PaymentCollection = { id: 1, name_key: 'collectionSlot1', amount: 2000, is_active: true, updated_at: new Date().toISOString() };
-const cameras: PaymentCollection = { id: 2, name_key: 'collectionSlot2', amount: 1000, is_active: true, updated_at: new Date().toISOString() };
+const gate: PaymentCollection = { id: 1, name_en: 'Gate', name_ar: 'البوابة', amount: 2000, is_active: true };
+const cameras: PaymentCollection = { id: 2, name_en: 'Building Cameras', name_ar: 'كاميرات المبنى', amount: 1000, is_active: true };
 
 describe('ManageFinanceComponent income auto-fill', () => {
   let fixture: ComponentFixture<ManageFinanceComponent>;
@@ -58,7 +58,7 @@ describe('ManageFinanceComponent income auto-fill', () => {
   it('uses the full total for an apartment that has not paid anything', async () => {
     await typeApartment('305');
     expect(component.form.amount).toBe(3000);
-    expect(component.form.title).toBe('Gate Access Fee - Apt 305');
+    expect(component.form.title).toBe('Gate - Apt 305');
   });
 
   it('leaves amount and title empty for a fully paid apartment', async () => {

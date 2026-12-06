@@ -29,8 +29,8 @@ function serviceWith(...queries: ReturnType<typeof queryMock>[]) {
   return { service, from };
 }
 
-const gate: PaymentCollection = { id: 1, name_key: 'collectionSlot1', amount: 2000, is_active: true };
-const cameras: PaymentCollection = { id: 2, name_key: 'collectionSlot2', amount: 1000, is_active: true };
+const gate: PaymentCollection = { id: 1, name_en: 'Gate', name_ar: 'البوابة', amount: 2000, is_active: true };
+const cameras: PaymentCollection = { id: 2, name_en: 'Building Cameras', name_ar: 'كاميرات المبنى', amount: 1000, is_active: true };
 
 describe('SupabaseService', () => {
   describe('gate cards', () => {
@@ -133,24 +133,24 @@ describe('SupabaseService', () => {
 
   describe('payment collections', () => {
     it('normalizes numeric amounts returned as strings', async () => {
-      const query = queryMock({ data: [{ id: 1, name_key: 'collectionSlot1', amount: '2000.00', is_active: true }] });
+      const query = queryMock({ data: [{ id: 1, name_en: 'Gate', name_ar: 'البوابة', amount: '2000.00', is_active: true }] });
       const { service, from } = serviceWith(query);
 
       const collections = await service.getPaymentCollections();
 
       expect(from).toHaveBeenCalledWith('payment_collections');
       expect(query.calls).toContainEqual(['order', ['id', { ascending: true }]]);
-      expect(collections).toEqual([{ id: 1, name_key: 'collectionSlot1', amount: 2000, is_active: true, created_at: undefined, updated_at: undefined }]);
+      expect(collections).toEqual([{ id: 1, name_en: 'Gate', name_ar: 'البوابة', amount: 2000, is_active: true, created_at: undefined, updated_at: undefined }]);
     });
 
     it('upserts trimmed names by slot id', async () => {
       const query = queryMock({ data: { ...cameras, amount: '1000' } });
       const { service } = serviceWith(query);
 
-      const saved = await service.upsertPaymentCollection({ ...cameras, name_key: '  collectionSlot2 ' });
+      const saved = await service.upsertPaymentCollection({ ...cameras, name_en: '  Building Cameras  ', name_ar: '  كاميرات المبنى  ' });
 
       expect(query.calls).toContainEqual(['upsert', [
-        { id: 2, name_key: 'collectionSlot2', amount: 1000, is_active: true },
+        { id: 2, name_en: 'Building Cameras', name_ar: 'كاميرات المبنى', amount: 1000, is_active: true },
         { onConflict: 'id' },
       ]]);
       expect(saved.amount).toBe(1000);

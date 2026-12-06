@@ -85,11 +85,15 @@ type CollectionForm = PaymentCollection & { saved: boolean };
         </p>
         <div class="space-y-2">
           @for (form of collectionForms(); track form.id; let last = $last) {
-            <div class="grid grid-cols-2 md:grid-cols-[auto_1fr_8rem_auto_auto] gap-2 items-end rounded-lg border border-slate-200 p-2">
+            <div class="grid grid-cols-2 md:grid-cols-[auto_1fr_1fr_8rem_auto_auto] gap-2 items-end rounded-lg border border-slate-200 p-2">
               <span class="self-center w-7 h-7 rounded-full text-white text-xs font-bold flex items-center justify-center" [class]="color(form).badge">{{ form.id }}</span>
               <div>
-                <label class="block text-xs text-slate-500 mb-1">Collection</label>
-                <p class="w-full px-3 py-2 text-sm text-slate-700">{{ t.t(form.name_key) }}</p>
+                <label class="block text-xs text-slate-500 mb-1">Name (English)</label>
+                <input [(ngModel)]="form.name_en" placeholder="e.g. Building Cameras" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-500 mb-1">Name (Arabic)</label>
+                <input [(ngModel)]="form.name_ar" dir="rtl" placeholder="مثال: كاميرات المبنى" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
               </div>
               <div>
                 <label class="block text-xs text-slate-500 mb-1">Amount (LE)</label>
@@ -127,7 +131,7 @@ type CollectionForm = PaymentCollection & { saved: boolean };
         </div>
         @for (item of stats().collections; track item.collection.id) {
           <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
-            <p class="text-slate-500 text-xs uppercase">{{ t.t(item.collection.name_key) }} ({{ item.collection.amount }} LE)</p>
+            <p class="text-slate-500 text-xs uppercase">{{ item.collection.name_en }} ({{ item.collection.amount }} LE)</p>
             <p class="text-2xl font-bold">
               <span class="text-emerald-600">{{ item.paid }}</span>
               <span class="text-slate-400 text-base"> paid · </span>
@@ -207,7 +211,7 @@ type CollectionForm = PaymentCollection & { saved: boolean };
                 <th class="text-left px-4 py-3">Contact</th>
                 <th class="text-left px-4 py-3">Rented</th>
                 @for (collection of finance.activeCollections(); track collection.id) {
-                  <th class="text-left px-4 py-3">{{ t.t(collection.name_key) }} ({{ collection.amount }} LE)</th>
+                  <th class="text-left px-4 py-3">{{ collection.name_en }} ({{ collection.amount }} LE)</th>
                 }
                 <th class="text-left px-4 py-3">Remaining</th>
                 <th class="text-left px-4 py-3">Actions</th>
@@ -406,7 +410,7 @@ export class ManageResidentsComponent implements OnInit, OnDestroy {
   feesSummary = computed(() => {
     const active = this.finance.activeCollections();
     if (!active.length) return 'no active collections';
-    const parts = active.map(c => `${this.t.t(c.name_key)} ${c.amount} LE`).join(' · ');
+    const parts = active.map(c => `${c.name_en} ${c.amount} LE`).join(' · ');
     return active.length > 1 ? `${parts} (total ${this.finance.totalDue()} LE)` : parts;
   });
 
@@ -444,14 +448,13 @@ export class ManageResidentsComponent implements OnInit, OnDestroy {
     const slot = nextCollectionSlot(this.collectionForms());
     if (slot === null) return;
     this.collectionError.set('');
-    const slotKeyMap: Record<number, string> = { 1: 'collectionSlot1', 2: 'collectionSlot2', 3: 'collectionSlot3' };
-    this.collectionForms.update(list => [...list, { id: slot, name_key: slotKeyMap[slot], amount: 0, is_active: true, saved: false, updated_at: new Date().toISOString() }]);
+    this.collectionForms.update(list => [...list, { id: slot, name_en: '', name_ar: '', amount: 0, is_active: true, saved: false }]);
   }
 
   async saveCollection(form: CollectionForm) {
     const amount = Number(form.amount);
-    if (!Number.isFinite(amount) || amount < 0) {
-      this.collectionError.set('Enter a non-negative amount.');
+    if (!form.name_en.trim() || !form.name_ar.trim() || !Number.isFinite(amount) || amount < 0) {
+      this.collectionError.set('Enter an English name, an Arabic name and a non-negative amount.');
       return;
     }
 
@@ -470,7 +473,7 @@ export class ManageResidentsComponent implements OnInit, OnDestroy {
   }
 
   async deleteCollection(form: CollectionForm) {
-    if (form.saved && !confirm(`Delete the "${this.t.t(form.name_key)}" collection? Payments stay recorded, but this check will disappear.`)) return;
+    if (form.saved && !confirm(`Delete the "${form.name_en}" collection? Payments stay recorded, but this check will disappear.`)) return;
 
     this.collectionAction.set(form.id);
     this.collectionError.set('');
@@ -538,7 +541,7 @@ export class ManageResidentsComponent implements OnInit, OnDestroy {
     const remaining = this.finance.remainingFor(apt.apt_number);
     this.transactionTarget.set(apt);
     this.transactionForm = {
-      title: `${next ? this.t.t(next.name_key) : 'Maintenance'} - Apt ${apt.apt_number}`,
+      title: `${next?.name_en || 'Maintenance'} - Apt ${apt.apt_number}`,
       amount: remaining > 0 ? remaining : null,
       type: 'income',
     };

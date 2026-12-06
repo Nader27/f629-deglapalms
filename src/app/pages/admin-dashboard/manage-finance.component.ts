@@ -234,7 +234,7 @@ export class ManageFinanceComponent implements OnInit {
     const remaining = this.finance.remainingFor(aptNumber);
     const next = nextUnpaidCollection(this.finance.incomeFor(aptNumber), this.finance.collections());
     if (amountUntouched) this.form.amount = this.autoFilledAmount = remaining > 0 ? remaining : null;
-    if (titleUntouched) this.form.title = this.autoFilledTitle = next ? `${this.t.t(next.name_key)} - Apt ${aptNumber}` : '';
+    if (titleUntouched) this.form.title = this.autoFilledTitle = next ? `${next.name_en} - Apt ${aptNumber}` : '';
   }
 
   onFileSelected(event: Event) {
