@@ -4,7 +4,8 @@ import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { FinanceService, Transaction } from '../../services/finance.service';
 import { SupabaseService } from '../../services/supabase.service';
-import { DEFAULT_SETTINGS } from '../../models/settings';
+import { normalizeApartmentNumber } from '../../models/building';
+import { nextUnpaidCollection } from '../../models/payments';
 
 @Component({
   selector: 'app-manage-finance',
@@ -49,14 +50,17 @@ import { DEFAULT_SETTINGS } from '../../models/settings';
           </div>
           <div>
             <label class="block text-xs text-slate-500 mb-1">Type</label>
-            <select [(ngModel)]="form.type" class="w-full rounded-lg border border-slate-300 px-3 py-2">
+            <select [(ngModel)]="form.type" (ngModelChange)="autoFillIncome()" class="w-full rounded-lg border border-slate-300 px-3 py-2">
               <option value="income">Income</option>
               <option value="expense">Expense</option>
             </select>
           </div>
           <div>
             <label class="block text-xs text-slate-500 mb-1">Related Apartment (optional)</label>
-            <input [(ngModel)]="form.apt_number" class="w-full rounded-lg border border-slate-300 px-3 py-2" placeholder="e.g. 305" />
+            <input [(ngModel)]="form.apt_number" (ngModelChange)="autoFillIncome()" class="w-full rounded-lg border border-slate-300 px-3 py-2" placeholder="e.g. 305" />
+            @if (form.type === 'income' && remainingForForm() !== null) {
+              <p class="text-xs text-slate-500 mt-1">Remaining for this apartment: {{ remainingForForm() }} LE</p>
+            }
           </div>
           <div class="md:col-span-2">
             <label class="block text-xs text-slate-500 mb-1">
@@ -201,10 +205,33 @@ export class ManageFinanceComponent implements OnInit {
 
   constructor(public finance: FinanceService, private supabase: SupabaseService) { }
 
+  private autoFilledAmount: number | null = null;
+  private autoFilledTitle = '';
+
   async ngOnInit() {
-    const settings = await this.supabase.getSettings().catch(() => DEFAULT_SETTINGS);
-    this.finance.setMaintenanceFee(settings.maintenance_fee);
-    await this.finance.loadTransactions();
+    await Promise.all([this.finance.loadCollections(), this.finance.loadTransactions()]);
+  }
+
+  remainingForForm(): number | null {
+    const aptNumber = normalizeApartmentNumber(this.form.apt_number);
+    return aptNumber ? this.finance.remainingFor(aptNumber) : null;
+  }
+
+  /** Income linked to an apartment defaults to what that apartment still owes, unless the admin typed their own values. */
+  autoFillIncome() {
+    const aptNumber = normalizeApartmentNumber(this.form.apt_number);
+    const amountUntouched = this.form.amount === null || this.form.amount === this.autoFilledAmount;
+    const titleUntouched = !this.form.title || this.form.title === this.autoFilledTitle;
+    if (this.form.type !== 'income' || !aptNumber) {
+      if (amountUntouched) this.form.amount = this.autoFilledAmount = null;
+      if (titleUntouched) this.form.title = this.autoFilledTitle = '';
+      return;
+    }
+
+    const remaining = this.finance.remainingFor(aptNumber);
+    const next = nextUnpaidCollection(this.finance.incomeFor(aptNumber), this.finance.collections());
+    if (amountUntouched) this.form.amount = this.autoFilledAmount = remaining > 0 ? remaining : null;
+    if (titleUntouched) this.form.title = this.autoFilledTitle = next ? `${next.name_en} - Apt ${aptNumber}` : '';
   }
 
   onFileSelected(event: Event) {
@@ -236,6 +263,8 @@ export class ManageFinanceComponent implements OnInit {
 
       await this.finance.addTransaction(transaction);
       this.form = { title: '', amount: null, type: 'income', apt_number: '' };
+      this.autoFilledAmount = null;
+      this.autoFilledTitle = '';
       this.selectedFile = null;
     } catch {
       this.errorMessage.set('Failed to save transaction. Please try again.');

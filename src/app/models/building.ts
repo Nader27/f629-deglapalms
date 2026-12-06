@@ -4,7 +4,6 @@ export type Side = 'right' | 'left';
 
 export const FLOORS: FloorName[] = ['Ground', '1st', '2nd', '3rd', 'Roof'];
 export const BLOCKS_TOP_TO_BOTTOM: BlockName[] = ['North', 'Second', 'Third', 'South'];
-export const MAINTENANCE_FEE = 2000;
 
 export interface Apartment {
     apt_number: string;
@@ -30,11 +29,46 @@ export interface ResidentInfoApproval {
     created_at?: string;
 }
 
+export type StaffRole = 'security' | 'admin';
+export const STAFF_ROLES: readonly StaffRole[] = ['security', 'admin'];
+export const STAFF_ROLE_LABELS: Record<StaffRole, string> = { security: 'Security', admin: 'Admin' };
+
 export interface GateCard {
     id?: string;
     card_id: string;
     apt_number: string | null;
+    /** Set when the key is held by building staff instead of an apartment (never both). */
+    staff_role?: StaffRole | null;
+    is_blocked?: boolean;
     created_at?: string;
+}
+
+/** Who a gate card is assigned to: an apartment, a staff role, or nobody. */
+export interface GateCardHolder {
+    apt_number: string | null;
+    staff_role: StaffRole | null;
+}
+
+const STAFF_HOLDER_PREFIX = 'staff:';
+
+/** Encodes a holder as a single select value: an apartment number or `staff:<role>`. */
+export function gateCardHolderValue(card: Partial<GateCardHolder>): string {
+    if (card.staff_role) return STAFF_HOLDER_PREFIX + card.staff_role;
+    return card.apt_number ?? '';
+}
+
+export function parseGateCardHolder(value: string | null | undefined): GateCardHolder | null {
+    const trimmed = (value ?? '').trim();
+    if (!trimmed) return null;
+    const role = trimmed.toLowerCase().replace(STAFF_HOLDER_PREFIX, '');
+    if ((STAFF_ROLES as readonly string[]).includes(role)) return { apt_number: null, staff_role: role as StaffRole };
+    const aptNumber = normalizeApartmentNumber(trimmed);
+    return aptNumber ? { apt_number: aptNumber, staff_role: null } : null;
+}
+
+export function gateCardHolderLabel(card: Partial<GateCardHolder>): string {
+    if (card.staff_role) return `${STAFF_ROLE_LABELS[card.staff_role]} (staff)`;
+    return card.apt_number ? `Apartment ${card.apt_number}` : '';
 }
 
 export function normalizeApartmentNumber(aptNumber: string): string | null {

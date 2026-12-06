@@ -5,7 +5,10 @@ export type Lang = 'en' | 'ar';
 const STRINGS: Record<Lang, Record<string, string>> = {
     en: {
         appTitle: '🏢 Building Maintenance Tracker',
-        maintenanceFee: 'Maintenance fee: {fee} LE per apartment',
+        feesPerApartment: 'Per apartment: {fees}',
+        totalDue: 'Total {amount} LE',
+        remainingAmount: 'Remaining {amount} LE',
+        partialPaid: 'Paid {paid} of {amount} LE',
         whatsappGroup: '💬 WhatsApp Group',
         managerLogin: 'Manager Login',
         buildingBoxBalance: 'Building Box Balance',
@@ -67,7 +70,10 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     },
     ar: {
         appTitle: '🏢 متابعة صيانة المبنى',
-        maintenanceFee: 'رسوم الصيانة: {fee} جنيه لكل شقة',
+        feesPerApartment: 'المطلوب من كل شقة: {fees}',
+        totalDue: 'الإجمالي {amount} جنيه',
+        remainingAmount: 'المتبقي {amount} جنيه',
+        partialPaid: 'تم دفع {paid} من {amount} جنيه',
         whatsappGroup: '💬 جروب الواتساب',
         managerLogin: 'دخول الأدمن',
         buildingBoxBalance: 'رصيد صندوق المبنى',

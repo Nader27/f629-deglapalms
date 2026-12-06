@@ -2,11 +2,22 @@ import { Component, OnInit, computed, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { RfidFobPreviewComponent } from '../../components/rfid-fob-preview.component';
-import { GateCard, normalizeApartmentNumber, normalizeGateCardId } from '../../models/building';
+import {
+  GateCard,
+  STAFF_ROLES,
+  STAFF_ROLE_LABELS,
+  StaffRole,
+  gateCardHolderLabel,
+  gateCardHolderValue,
+  normalizeGateCardId,
+  parseGateCardHolder,
+} from '../../models/building';
 import { SupabaseService } from '../../services/supabase.service';
 
+export type GateCardImportRow = Pick<GateCard, 'card_id' | 'apt_number'> & { staff_role: StaffRole | null; is_blocked: boolean };
+
 export interface GateCardCsvImport {
-  cards: Pick<GateCard, 'card_id' | 'apt_number'>[];
+  cards: GateCardImportRow[];
   warnings: string[];
   errors: string[];
 }
@@ -53,16 +64,16 @@ function isHeader(row: string[]): boolean {
   const cardHeader = row[0]?.trim().toLowerCase().replace(/[_ -]/g, '');
   const apartmentHeader = row[1]?.trim().toLowerCase().replace(/[_ -]/g, '');
   return ['card', 'cardid', 'cardnumber'].includes(cardHeader)
-    && ['apt', 'apartment', 'aptnumber', 'apartmentnumber'].includes(apartmentHeader);
+    && ['apt', 'apartment', 'aptnumber', 'apartmentnumber', 'holder', 'assignedto'].includes(apartmentHeader);
 }
 
-export function parseGateCardsCsv(csv: string, apartments: ReadonlySet<string>): GateCardCsvImport {
+export function parseGateCardsCsv(csv: string, apartments: ReadonlySet<string>, blockedCardIds: ReadonlySet<string> = new Set()): GateCardCsvImport {
   const parsed = parseCsvRows(csv);
   if (parsed.error) return { cards: [], warnings: [], errors: [parsed.error] };
 
   const hasHeader = isHeader(parsed.rows[0] ?? []);
   const rows = hasHeader ? parsed.rows.slice(1) : parsed.rows;
-  const cards = new Map<string, Pick<GateCard, 'card_id' | 'apt_number'>>();
+  const cards = new Map<string, GateCardImportRow>();
   const warnings: string[] = [];
   const errors: string[] = [];
 
@@ -77,18 +88,53 @@ export function parseGateCardsCsv(csv: string, apartments: ReadonlySet<string>):
       return;
     }
 
-    const normalizedApartmentNumber = aptNumber ? normalizeApartmentNumber(aptNumber) : null;
-    const normalizedApartment = normalizedApartmentNumber && apartments.has(normalizedApartmentNumber)
-      ? normalizedApartmentNumber
-      : null;
+    if (blockedCardIds.has(cardId)) {
+      warnings.push(`Row ${rowNumber}: card ${cardId} is blocked and was skipped.`);
+      return;
+    }
+
+    if (row[2]?.trim().toLowerCase() === 'blocked') {
+      cards.delete(cardId);
+      cards.set(cardId, { card_id: cardId, apt_number: null, staff_role: null, is_blocked: true });
+      return;
+    }
+
+    const holder = parseGateCardHolder(aptNumber);
+    if (holder?.staff_role) {
+      cards.delete(cardId);
+      cards.set(cardId, { card_id: cardId, apt_number: null, staff_role: holder.staff_role, is_blocked: false });
+      return;
+    }
+
+    const normalizedApartment = holder?.apt_number && apartments.has(holder.apt_number) ? holder.apt_number : null;
     if (aptNumber && !normalizedApartment) {
       warnings.push(`Row ${rowNumber}: apartment ${aptNumber} was not found and card ${cardId} was left unassigned.`);
     }
     cards.delete(cardId);
-    cards.set(cardId, { card_id: cardId, apt_number: normalizedApartment });
+    cards.set(cardId, { card_id: cardId, apt_number: normalizedApartment, staff_role: null, is_blocked: false });
   });
 
   return { cards: [...cards.values()], warnings, errors };
+}
+
+/** Same column layout the importer reads: card_id, holder (apartment / security / admin), status. */
+export function gateCardsToCsv(cards: readonly GateCard[]): string {
+  const lines = [...cards]
+    .sort((a, b) => a.card_id.localeCompare(b.card_id))
+    .map(card => {
+      const status = card.is_blocked ? 'blocked' : (card.apt_number || card.staff_role) ? 'assigned' : 'unassigned';
+      const holder = card.is_blocked ? '' : card.staff_role ?? card.apt_number ?? '';
+      return [card.card_id, holder, status].join(',');
+    });
+  return ['card_id,holder,status', ...lines].join('\r\n') + '\r\n';
+}
+
+export function matchesApartmentFilter(card: GateCard, filter: string): boolean {
+  if (!filter) return true;
+  if (filter === '__blocked__') return !!card.is_blocked;
+  if (filter === '__unassigned__') return !card.apt_number && !card.staff_role && !card.is_blocked;
+  if (filter === '__staff__') return !!card.staff_role;
+  return gateCardHolderValue(card) === filter;
 }
 
 @Component({
@@ -100,7 +146,7 @@ export function parseGateCardsCsv(csv: string, apartments: ReadonlySet<string>):
       <header class="flex flex-wrap items-center justify-between gap-4 mb-6">
         <div>
           <h1 class="text-2xl font-bold text-slate-800">Gate Cards</h1>
-          <p class="text-slate-500 text-sm">Assign RFID cards to apartments</p>
+          <p class="text-slate-500 text-sm">Assign RFID cards to apartments or building staff (security / admin)</p>
         </div>
         <nav class="flex gap-2">
           <a routerLink="/admin/residents" class="px-4 py-2 rounded-lg bg-slate-800 text-white text-sm hover:bg-slate-700">← Residents</a>
@@ -112,10 +158,15 @@ export function parseGateCardsCsv(csv: string, apartments: ReadonlySet<string>):
       <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 mb-6">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-5">
           <div>
-            <label class="block text-xs text-slate-500 mb-1">Apartment</label>
+            <label class="block text-xs text-slate-500 mb-1">Holder</label>
             <select [ngModel]="selectedApartmentFilter()" (ngModelChange)="setApartmentFilter($event)" class="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white">
-              <option value="">All apartments</option>
+              <option value="">All cards</option>
               <option value="__unassigned__">Unassigned</option>
+              <option value="__blocked__">Blocked (lost / stolen)</option>
+              <option value="__staff__">All staff keys</option>
+              @for (role of staffRoles; track role) {
+                <option [value]="'staff:' + role">{{ staffRoleLabels[role] }} (staff)</option>
+              }
               @for (apt of apartments(); track apt.apt_number) {
                 <option [value]="apt.apt_number">Apartment {{ apt.apt_number }}</option>
               }
@@ -143,7 +194,7 @@ export function parseGateCardsCsv(csv: string, apartments: ReadonlySet<string>):
         </button>
         <div class="mt-5 border-t border-slate-200 pt-4">
           <h3 class="font-semibold text-slate-800 mb-2">Import cards from CSV</h3>
-          <p class="text-xs text-slate-500 mb-3">Use card number and apartment number columns. Card numbers are stored as 10 digits; missing leading zeros are added automatically. Apartment can be empty to leave a card unassigned.</p>
+          <p class="text-xs text-slate-500 mb-3">Use card number and holder columns. Card numbers are stored as 10 digits; missing leading zeros are added automatically. The holder is an apartment number, or <span class="font-mono">security</span> / <span class="font-mono">admin</span> for staff keys, and can be empty to leave a card unassigned.</p>
           <div class="flex flex-wrap items-center gap-3">
             <label for="gate-card-csv" class="cursor-pointer rounded-lg bg-slate-800 px-4 py-2 text-sm text-white hover:bg-slate-700">
               Choose CSV
@@ -154,7 +205,12 @@ export function parseGateCardsCsv(csv: string, apartments: ReadonlySet<string>):
               class="rounded-lg bg-emerald-600 text-white px-4 py-2 text-sm hover:bg-emerald-500 disabled:opacity-50">
               {{ importing() ? 'Importing…' : 'Import CSV' }}
             </button>
+            <button (click)="exportCsv()" [disabled]="!cards().length"
+              class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+              Export CSV
+            </button>
           </div>
+          <p class="text-xs text-slate-400 mt-2">Export downloads every card as <span class="font-mono">card_id,holder,status</span>; the same file can be imported again. Rows with status <span class="font-mono">blocked</span> are imported as blocked.</p>
         </div>
         @if (message()) {
           <p class="mt-3 text-sm" [class.text-emerald-600]="messageType() === 'success'" [class.text-red-600]="messageType() === 'error'">
@@ -166,7 +222,7 @@ export function parseGateCardsCsv(csv: string, apartments: ReadonlySet<string>):
       <details class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
         <summary class="cursor-pointer px-4 py-3 font-semibold text-slate-800">View card table</summary>
         <div class="p-4 border-t border-slate-200">
-          <input type="text" [ngModel]="searchTerm()" (ngModelChange)="searchTerm.set($event)" placeholder="Search by card ID or apartment…"
+          <input type="text" [ngModel]="searchTerm()" (ngModelChange)="searchTerm.set($event)" placeholder="Search by card ID, apartment or staff role…"
             class="w-full rounded-lg border border-slate-300 px-3 py-2" />
         </div>
         @if (loading()) {
@@ -179,26 +235,53 @@ export function parseGateCardsCsv(csv: string, apartments: ReadonlySet<string>):
               <thead class="bg-slate-50 text-slate-500 uppercase text-xs">
                 <tr>
                   <th class="text-left px-4 py-3">Card ID</th>
-                  <th class="text-left px-4 py-3">Apartment</th>
+                  <th class="text-left px-4 py-3">Holder</th>
+                  <th class="text-left px-4 py-3">Status</th>
                   <th class="text-left px-4 py-3">Assigned</th>
                   <th class="text-right px-4 py-3">Action</th>
                 </tr>
               </thead>
               <tbody>
                 @for (card of filteredCards(); track card.id) {
-                  <tr class="border-t border-slate-100">
-                    <td class="px-4 py-3 font-mono font-semibold text-slate-800">{{ card.card_id }}</td>
-                    <td class="px-4 py-3">{{ card.apt_number ? 'Apartment ' + card.apt_number : 'Unassigned' }}</td>
+                  <tr class="border-t border-slate-100" [class.bg-red-50]="card.is_blocked">
+                    <td class="px-4 py-3 font-mono font-semibold text-slate-800" [class.line-through]="card.is_blocked">{{ card.card_id }}</td>
+                    <td class="px-4 py-3">
+                      @if (card.staff_role) {
+                        <span class="px-2 py-1 rounded text-xs font-medium bg-indigo-100 text-indigo-700">{{ holderLabel(card) }}</span>
+                      } @else {
+                        {{ holderLabel(card) || '—' }}
+                      }
+                    </td>
+                    <td class="px-4 py-3">
+                      @if (card.is_blocked) {
+                        <span class="px-2 py-1 rounded text-xs font-medium bg-red-100 text-red-700">Blocked</span>
+                      } @else if (isAssigned(card)) {
+                        <span class="px-2 py-1 rounded text-xs font-medium bg-emerald-100 text-emerald-700">Assigned</span>
+                      } @else {
+                        <span class="px-2 py-1 rounded text-xs font-medium bg-slate-100 text-slate-600">Unassigned</span>
+                      }
+                    </td>
                     <td class="px-4 py-3 text-slate-500">{{ card.created_at ? formatDate(card.created_at) : '—' }}</td>
-                    <td class="px-4 py-3 text-right">
-                      <button (click)="openAssignmentModal(card)" [disabled]="saving() || removingId() === card.id"
-                        class="text-indigo-600 hover:underline text-xs disabled:opacity-50">
-                        {{ card.apt_number ? 'Reassign' : 'Assign' }}
-                      </button>
-                      @if (card.apt_number) {
-                        <button (click)="unassignCard(card)" [disabled]="saving() || removingId() === card.id"
-                          class="ml-3 text-amber-600 hover:underline text-xs disabled:opacity-50">
-                          Unassign
+                    <td class="px-4 py-3 text-right whitespace-nowrap">
+                      @if (card.is_blocked) {
+                        <button (click)="setBlocked(card, false)" [disabled]="saving() || removingId() === card.id"
+                          class="text-emerald-600 hover:underline text-xs disabled:opacity-50">
+                          Unblock
+                        </button>
+                      } @else {
+                        <button (click)="openAssignmentModal(card)" [disabled]="saving() || removingId() === card.id"
+                          class="text-indigo-600 hover:underline text-xs disabled:opacity-50">
+                          {{ isAssigned(card) ? 'Reassign' : 'Assign' }}
+                        </button>
+                        @if (isAssigned(card)) {
+                          <button (click)="unassignCard(card)" [disabled]="saving() || removingId() === card.id"
+                            class="ml-3 text-amber-600 hover:underline text-xs disabled:opacity-50">
+                            Unassign
+                          </button>
+                        }
+                        <button (click)="setBlocked(card, true)" [disabled]="saving() || removingId() === card.id"
+                          class="ml-3 text-red-700 hover:underline text-xs font-semibold disabled:opacity-50">
+                          Block
                         </button>
                       }
                       <button (click)="removeCard(card)" [disabled]="removingId() === card.id"
@@ -240,12 +323,19 @@ export function parseGateCardsCsv(csv: string, apartments: ReadonlySet<string>):
                 </div>
               }
               <div>
-                <label class="block text-xs text-slate-500 mb-1">Apartment</label>
+                <label class="block text-xs text-slate-500 mb-1">Assign to</label>
                 <select [(ngModel)]="form.apt_number" [disabled]="addCardMode() === 'existing' && !selectedExistingCardId()" class="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white disabled:bg-slate-100">
-                  <option value="">Select apartment</option>
-                  @for (apt of apartments(); track apt.apt_number) {
-                    <option [value]="apt.apt_number">Apartment {{ apt.apt_number }}</option>
-                  }
+                  <option value="">Select apartment or staff</option>
+                  <optgroup label="Staff">
+                    @for (role of staffRoles; track role) {
+                      <option [value]="'staff:' + role">{{ staffRoleLabels[role] }}</option>
+                    }
+                  </optgroup>
+                  <optgroup label="Apartments">
+                    @for (apt of apartments(); track apt.apt_number) {
+                      <option [value]="apt.apt_number">Apartment {{ apt.apt_number }}</option>
+                    }
+                  </optgroup>
                 </select>
               </div>
               @if (addCardMode() === 'new') {
@@ -270,15 +360,22 @@ export function parseGateCardsCsv(csv: string, apartments: ReadonlySet<string>):
         <div class="fixed inset-0 z-10 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="assignment-title">
           <section class="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl">
             <div class="flex items-center justify-between gap-4 mb-4">
-              <h2 id="assignment-title" class="font-semibold text-slate-800">{{ card.apt_number ? 'Reassign' : 'Assign' }} Card {{ card.card_id }}</h2>
+              <h2 id="assignment-title" class="font-semibold text-slate-800">{{ isAssigned(card) ? 'Reassign' : 'Assign' }} Card {{ card.card_id }}</h2>
               <button (click)="closeAssignmentModal()" class="text-slate-500 hover:text-slate-800" aria-label="Close">×</button>
             </div>
-            <label class="block text-xs text-slate-500 mb-1">Apartment</label>
+            <label class="block text-xs text-slate-500 mb-1">Assign to</label>
             <select [ngModel]="assignmentApartment()" (ngModelChange)="assignmentApartment.set($event)" class="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white">
-              <option value="">Select apartment</option>
-              @for (apt of apartments(); track apt.apt_number) {
-                <option [value]="apt.apt_number">Apartment {{ apt.apt_number }}</option>
-              }
+              <option value="">Select apartment or staff</option>
+              <optgroup label="Staff">
+                @for (role of staffRoles; track role) {
+                  <option [value]="'staff:' + role">{{ staffRoleLabels[role] }}</option>
+                }
+              </optgroup>
+              <optgroup label="Apartments">
+                @for (apt of apartments(); track apt.apt_number) {
+                  <option [value]="apt.apt_number">Apartment {{ apt.apt_number }}</option>
+                }
+              </optgroup>
             </select>
             <div class="mt-5 flex justify-end gap-2">
               <button (click)="closeAssignmentModal()" class="rounded-lg border border-slate-300 px-4 py-2 text-sm hover:bg-slate-50">Cancel</button>
@@ -315,11 +412,14 @@ export class ManageGateCardsComponent implements OnInit {
   cardFilterOptions = computed(() => {
     const apartment = this.selectedApartmentFilter();
     return this.cards()
-      .filter(card => !apartment || (apartment === '__unassigned__' ? !card.apt_number : card.apt_number === apartment))
+      .filter(card => matchesApartmentFilter(card, apartment))
       .sort((a, b) => a.card_id.localeCompare(b.card_id));
   });
 
-  unassignedCards = computed(() => this.cards().filter(card => !card.apt_number).sort((a, b) => a.card_id.localeCompare(b.card_id)));
+  unassignedCards = computed(() => this.cards().filter(card => !this.isAssigned(card) && !card.is_blocked).sort((a, b) => a.card_id.localeCompare(b.card_id)));
+
+  readonly staffRoles = STAFF_ROLES;
+  readonly staffRoleLabels = STAFF_ROLE_LABELS;
 
   previewCardId = computed(() => this.selectedCardFilter()
     || this.selectedExistingCardId()
@@ -330,13 +430,21 @@ export class ManageGateCardsComponent implements OnInit {
     const apartment = this.selectedApartmentFilter();
     const cardId = this.selectedCardFilter();
     return [...this.cards()]
-      .filter(card => !apartment || (apartment === '__unassigned__' ? !card.apt_number : card.apt_number === apartment))
+      .filter(card => matchesApartmentFilter(card, apartment))
       .filter(card => !cardId || card.card_id === cardId)
-      .filter(card => !term || card.card_id.includes(term) || (card.apt_number ?? '').toLowerCase().includes(term))
-      .sort((a, b) => (a.apt_number ?? '').localeCompare(b.apt_number ?? '') || a.card_id.localeCompare(b.card_id));
+      .filter(card => !term || card.card_id.includes(term) || this.holderLabel(card).toLowerCase().includes(term))
+      .sort((a, b) => gateCardHolderValue(a).localeCompare(gateCardHolderValue(b)) || a.card_id.localeCompare(b.card_id));
   });
 
   constructor(private supabase: SupabaseService) {}
+
+  isAssigned(card: GateCard): boolean {
+    return !!(card.apt_number || card.staff_role);
+  }
+
+  holderLabel(card: GateCard): string {
+    return gateCardHolderLabel(card);
+  }
 
   async ngOnInit() {
     await Promise.all([this.loadApartments(), this.loadCards()]);
@@ -385,35 +493,36 @@ export class ManageGateCardsComponent implements OnInit {
   }
 
   async assignCard() {
-    const aptNumber = this.form.apt_number.trim();
     const cardId = this.addCardMode() === 'existing' ? this.selectedExistingCardId() : this.manualCardId().trim();
     this.message.set('');
 
-    const normalizedApartmentNumber = normalizeApartmentNumber(aptNumber);
+    const holder = parseGateCardHolder(this.form.apt_number);
     const normalizedCardId = normalizeGateCardId(cardId);
-    if (!normalizedApartmentNumber || !normalizedCardId) {
+    if (!holder || !normalizedCardId) {
       this.messageType.set('error');
-      this.message.set('Select an apartment and enter an RFID card number containing up to 10 digits. Missing leading zeros will be added automatically.');
+      this.message.set('Select an apartment or staff holder and enter an RFID card number containing up to 10 digits. Missing leading zeros will be added automatically.');
       return;
     }
 
     this.saving.set(true);
     try {
       const card = this.addCardMode() === 'existing'
-        ? await this.supabase.updateGateCardAssignment(normalizedCardId, normalizedApartmentNumber)
-        : await this.supabase.addGateCard(normalizedApartmentNumber, normalizedCardId);
+        ? await this.supabase.updateGateCardAssignment(normalizedCardId, holder.apt_number, holder.staff_role)
+        : await this.supabase.addGateCard(holder.apt_number, normalizedCardId, holder.staff_role);
       this.replaceCard(card);
       this.form.card_id = '';
       this.manualCardId.set('');
       this.selectedExistingCardId.set('');
       this.closeAddCardModal();
       this.messageType.set('success');
-      this.message.set(`Card ${normalizedCardId} assigned to apartment ${normalizedApartmentNumber}.`);
+      this.message.set(`Card ${normalizedCardId} assigned to ${gateCardHolderLabel(holder)}.`);
     } catch (error) {
       this.messageType.set('error');
       const databaseError = error as { code?: string; message?: string };
       this.message.set(databaseError.code === '23505'
-        ? `Card ID ${normalizedCardId} is already assigned.`
+        ? (this.cards().some(card => card.card_id === normalizedCardId && card.is_blocked)
+          ? `Card ID ${normalizedCardId} is blocked. Unblock it first.`
+          : `Card ID ${normalizedCardId} is already assigned.`)
         : (databaseError.message || 'Could not assign the card.'));
     } finally {
       this.saving.set(false);
@@ -422,7 +531,7 @@ export class ManageGateCardsComponent implements OnInit {
 
   openAssignmentModal(card: GateCard) {
     this.assignmentCard.set(card);
-    this.assignmentApartment.set(card.apt_number ?? '');
+    this.assignmentApartment.set(gateCardHolderValue(card));
     this.showAssignmentModal.set(true);
   }
 
@@ -433,21 +542,21 @@ export class ManageGateCardsComponent implements OnInit {
 
   async saveAssignment() {
     const card = this.assignmentCard();
-    const aptNumber = normalizeApartmentNumber(this.assignmentApartment());
-    if (!card || !aptNumber) {
+    const holder = parseGateCardHolder(this.assignmentApartment());
+    if (!card || !holder) {
       this.messageType.set('error');
-      this.message.set('Select an apartment before saving the assignment.');
+      this.message.set('Select an apartment or staff holder before saving the assignment.');
       return;
     }
 
     this.saving.set(true);
     this.message.set('');
     try {
-      const updatedCard = await this.supabase.updateGateCardAssignment(card.card_id, aptNumber);
+      const updatedCard = await this.supabase.updateGateCardAssignment(card.card_id, holder.apt_number, holder.staff_role);
       this.replaceCard(updatedCard);
       this.closeAssignmentModal();
       this.messageType.set('success');
-      this.message.set(`Card ${updatedCard.card_id} assigned to apartment ${updatedCard.apt_number}.`);
+      this.message.set(`Card ${updatedCard.card_id} assigned to ${gateCardHolderLabel(updatedCard)}.`);
     } catch (error) {
       this.messageType.set('error');
       this.message.set((error as { message?: string }).message || 'Could not assign the card.');
@@ -467,6 +576,30 @@ export class ManageGateCardsComponent implements OnInit {
     } catch (error) {
       this.messageType.set('error');
       this.message.set((error as { message?: string }).message || 'Could not unassign the card.');
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  async setBlocked(card: GateCard, blocked: boolean) {
+    const holder = gateCardHolderLabel(card);
+    const prompt = blocked
+      ? `Block card ${card.card_id} as lost/stolen?${holder ? ` It will be unassigned from ${holder}.` : ''}`
+      : `Unblock card ${card.card_id}? It will become an unassigned card that can be assigned again.`;
+    if (!confirm(prompt)) return;
+
+    this.saving.set(true);
+    this.message.set('');
+    try {
+      const updatedCard = await this.supabase.setGateCardBlocked(card.card_id, blocked);
+      this.replaceCard(updatedCard);
+      this.messageType.set('success');
+      this.message.set(blocked
+        ? `Card ${updatedCard.card_id} is blocked${holder ? ` and was unassigned from ${holder}` : ''}.`
+        : `Card ${updatedCard.card_id} is unblocked and now unassigned.`);
+    } catch (error) {
+      this.messageType.set('error');
+      this.message.set((error as { message?: string }).message || `Could not ${blocked ? 'block' : 'unblock'} the card.`);
     } finally {
       this.saving.set(false);
     }
@@ -494,7 +627,8 @@ export class ManageGateCardsComponent implements OnInit {
     try {
       const csv = await this.selectedCsvFile.text();
       const apartmentNumbers = new Set(this.apartments().map(apt => apt.apt_number));
-      const parsed = parseGateCardsCsv(csv, apartmentNumbers);
+      const blockedCardIds = new Set(this.cards().filter(card => card.is_blocked).map(card => card.card_id));
+      const parsed = parseGateCardsCsv(csv, apartmentNumbers, blockedCardIds);
       if (parsed.errors.length) {
         this.messageType.set('error');
         this.message.set(parsed.errors.join(' '));
@@ -502,7 +636,9 @@ export class ManageGateCardsComponent implements OnInit {
       }
       if (!parsed.cards.length) {
         this.messageType.set('error');
-        this.message.set('The CSV does not contain any card rows.');
+        this.message.set(parsed.warnings.length
+          ? `No cards were imported. ${parsed.warnings.join(' ')}`
+          : 'The CSV does not contain any card rows.');
         return;
       }
 
@@ -523,8 +659,20 @@ export class ManageGateCardsComponent implements OnInit {
     }
   }
 
+  exportCsv() {
+    const blob = new Blob([gateCardsToCsv(this.cards())], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `gate-cards-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    this.messageType.set('success');
+    this.message.set(`Exported ${this.cards().length} card${this.cards().length === 1 ? '' : 's'}.`);
+  }
+
   async removeCard(card: GateCard) {
-    if (!card.id || !confirm(`Remove Card ID ${card.card_id} from ${card.apt_number ? `apartment ${card.apt_number}` : 'unassigned cards'}?`)) return;
+    if (!card.id || !confirm(`Remove Card ID ${card.card_id} from ${this.isAssigned(card) ? gateCardHolderLabel(card) : 'unassigned cards'}?`)) return;
     this.removingId.set(card.id);
     try {
       await this.supabase.deleteGateCard(card.id);

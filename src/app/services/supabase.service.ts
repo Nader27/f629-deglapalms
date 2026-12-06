@@ -1,8 +1,12 @@
 import { Injectable } from '@angular/core';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { environment } from '../../environments/environment';
-import { Apartment, GateCard, ResidentInfoApproval, normalizeApartmentNumber, normalizeGateCardId } from '../models/building';
+import { Apartment, GateCard, ResidentInfoApproval, StaffRole, normalizeApartmentNumber, normalizeGateCardId } from '../models/building';
 import { AppSettings, DEFAULT_SETTINGS } from '../models/settings';
+import { PaymentCollection, isFullyPaid, normalizeCollection } from '../models/payments';
+
+const GATE_CARD_COLUMNS = 'id, card_id, apt_number, staff_role, is_blocked, created_at';
+const COLLECTION_COLUMNS = 'id, name_en, name_ar, amount, is_active';
 
 export interface Transaction {
     id?: string;
@@ -63,7 +67,7 @@ export class SupabaseService {
         return this.updateApartment(aptNumber, { has_paid: hasPaid });
     }
 
-    async syncApartmentPaymentStatus(aptNumber: string, maintenanceFee: number): Promise<Apartment> {
+    async syncApartmentPaymentStatus(aptNumber: string, collections: readonly PaymentCollection[]): Promise<Apartment> {
         const { data, error } = await this.client
             .from('transactions')
             .select('amount')
@@ -74,7 +78,7 @@ export class SupabaseService {
             (sum: number, transaction: { amount: number | string }) => sum + Number(transaction.amount),
             0,
         );
-        return this.updateApartment(aptNumber, { has_paid: incomeTotal >= maintenanceFee });
+        return this.updateApartment(aptNumber, { has_paid: isFullyPaid(incomeTotal, collections) });
     }
 
     // --- Resident information approvals ---
@@ -149,71 +153,135 @@ export class SupabaseService {
 
     // --- Settings ---
     async getSettings(): Promise<AppSettings> {
-        const { data, error } = await this.client.from('app_settings').select('*').eq('id', true).maybeSingle();
+        const { data, error } = await this.client.from('app_settings').select('payment_url, whatsapp_url').eq('id', true).maybeSingle();
         if (error || !data) return DEFAULT_SETTINGS;
-        return { ...DEFAULT_SETTINGS, ...data, maintenance_fee: Number(data.maintenance_fee ?? DEFAULT_SETTINGS.maintenance_fee) };
+        return { ...DEFAULT_SETTINGS, ...data };
     }
 
     async updateSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
         const { data, error } = await this.client
             .from('app_settings')
-            .upsert({ id: true, ...patch }, { onConflict: 'id' })
-            .select();
+            .upsert({ id: true, payment_url: patch.payment_url ?? null, whatsapp_url: patch.whatsapp_url ?? null }, { onConflict: 'id' })
+            .select('payment_url, whatsapp_url');
         if (error) throw error;
-        return { ...DEFAULT_SETTINGS, ...data![0], maintenance_fee: Number(data![0].maintenance_fee ?? DEFAULT_SETTINGS.maintenance_fee) };
+        return { ...DEFAULT_SETTINGS, ...data![0] };
+    }
+
+    // --- Payment collections ---
+    async getPaymentCollections(): Promise<PaymentCollection[]> {
+        const { data, error } = await this.client
+            .from('payment_collections')
+            .select(COLLECTION_COLUMNS)
+            .order('id', { ascending: true });
+        if (error) throw error;
+        return (data ?? []).map(normalizeCollection);
+    }
+
+    async upsertPaymentCollection(collection: PaymentCollection): Promise<PaymentCollection> {
+        const { data, error } = await this.client
+            .from('payment_collections')
+            .upsert({
+                id: collection.id,
+                name_en: collection.name_en.trim(),
+                name_ar: collection.name_ar.trim(),
+                amount: collection.amount,
+                is_active: collection.is_active,
+            }, { onConflict: 'id' })
+            .select(COLLECTION_COLUMNS)
+            .single();
+        if (error) throw error;
+        return normalizeCollection(data);
+    }
+
+    async deletePaymentCollection(id: number): Promise<void> {
+        const { error } = await this.client.from('payment_collections').delete().eq('id', id);
+        if (error) throw error;
     }
 
     // --- Gate cards ---
     async getGateCards(): Promise<GateCard[]> {
         const { data, error } = await this.client
             .from('gate_cards')
-            .select('id, card_id, apt_number, created_at')
+            .select(GATE_CARD_COLUMNS)
             .order('apt_number', { ascending: true })
             .order('card_id', { ascending: true });
         if (error) throw error;
         return (data ?? []) as GateCard[];
     }
 
-    async upsertGateCards(cards: Pick<GateCard, 'card_id' | 'apt_number'>[]): Promise<GateCard[]> {
-        if (!cards.length) return [];
-        const normalizedCards = cards.map(card => {
-            const cardId = normalizeGateCardId(card.card_id);
-            if (!cardId) throw new Error(`RFID card number must contain 1 to 10 digits: ${card.card_id}`);
-            return { ...card, card_id: cardId };
-        });
+    /** Only cards that are currently assigned and not blocked (used for public apartment badges). */
+    async getAssignedGateCards(): Promise<GateCard[]> {
         const { data, error } = await this.client
             .from('gate_cards')
-            .upsert(normalizedCards, { onConflict: 'card_id' })
-            .select('id, card_id, apt_number, created_at');
+            .select('card_id, apt_number')
+            .eq('is_blocked', false)
+            .not('apt_number', 'is', null)
+            .order('card_id', { ascending: true });
         if (error) throw error;
         return (data ?? []) as GateCard[];
     }
 
-    async addGateCard(aptNumber: string, cardId: string): Promise<GateCard> {
+    async upsertGateCards(cards: (Pick<GateCard, 'card_id' | 'apt_number'> & { staff_role?: StaffRole | null; is_blocked?: boolean })[]): Promise<GateCard[]> {
+        if (!cards.length) return [];
+        const normalizedCards = cards.map(card => {
+            const cardId = normalizeGateCardId(card.card_id);
+            if (!cardId) throw new Error(`RFID card number must contain 1 to 10 digits: ${card.card_id}`);
+            const isBlocked = !!card.is_blocked;
+            return {
+                card_id: cardId,
+                apt_number: isBlocked || card.staff_role ? null : card.apt_number,
+                staff_role: isBlocked ? null : card.staff_role ?? null,
+                is_blocked: isBlocked,
+            };
+        });
+        const { data, error } = await this.client
+            .from('gate_cards')
+            .upsert(normalizedCards, { onConflict: 'card_id' })
+            .select(GATE_CARD_COLUMNS);
+        if (error) throw error;
+        return (data ?? []) as GateCard[];
+    }
+
+    async addGateCard(aptNumber: string | null, cardId: string, staffRole: StaffRole | null = null): Promise<GateCard> {
         const normalizedCardId = normalizeGateCardId(cardId);
         if (!normalizedCardId) throw new Error('RFID card number must contain 1 to 10 digits.');
         const { data, error } = await this.client
             .from('gate_cards')
-            .insert({ apt_number: aptNumber.trim(), card_id: normalizedCardId })
-            .select()
+            .insert({ apt_number: staffRole ? null : aptNumber?.trim() || null, staff_role: staffRole, card_id: normalizedCardId })
+            .select(GATE_CARD_COLUMNS)
             .single();
         if (error) throw error;
         return data as GateCard;
     }
 
-    async updateGateCardAssignment(cardId: string, aptNumber: string | null): Promise<GateCard> {
+    /** Assigns a card to an apartment or a staff role (clearing the other); pass nulls to unassign. */
+    async updateGateCardAssignment(cardId: string, aptNumber: string | null, staffRole: StaffRole | null = null): Promise<GateCard> {
         const normalizedCardId = normalizeGateCardId(cardId);
         if (!normalizedCardId) throw new Error('RFID card number must contain 1 to 10 digits.');
-        const normalizedApartmentNumber = aptNumber === null ? null : normalizeApartmentNumber(aptNumber);
-        if (aptNumber !== null && !normalizedApartmentNumber) {
+        const normalizedApartmentNumber = staffRole || aptNumber === null ? null : normalizeApartmentNumber(aptNumber);
+        if (!staffRole && aptNumber !== null && !normalizedApartmentNumber) {
             throw new Error('Apartment number must contain 1 to 3 digits.');
         }
 
         const { data, error } = await this.client
             .from('gate_cards')
-            .update({ apt_number: normalizedApartmentNumber })
+            .update({ apt_number: normalizedApartmentNumber, staff_role: staffRole })
             .eq('card_id', normalizedCardId)
-            .select('id, card_id, apt_number, created_at')
+            .select(GATE_CARD_COLUMNS)
+            .single();
+        if (error) throw error;
+        return data as GateCard;
+    }
+
+    /** Blocking (lost/stolen) always unassigns the card from its apartment or staff holder; unblocking leaves it unassigned. */
+    async setGateCardBlocked(cardId: string, blocked: boolean): Promise<GateCard> {
+        const normalizedCardId = normalizeGateCardId(cardId);
+        if (!normalizedCardId) throw new Error('RFID card number must contain 1 to 10 digits.');
+        const { data, error } = await this.client
+            .from('gate_cards')
+            .update({ is_blocked: blocked, apt_number: null, staff_role: null })
+            .eq('card_id', normalizedCardId)
+            .select(GATE_CARD_COLUMNS)
             .single();
         if (error) throw error;
         return data as GateCard;

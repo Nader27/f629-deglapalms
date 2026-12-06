@@ -1,5 +1,15 @@
 import { Component, computed, inject, input, output, signal } from '@angular/core';
-import { Apartment, BLOCKS_TOP_TO_BOTTOM, BlockName, FloorName, GateCard, MAINTENANCE_FEE, apartmentSide } from '../models/building';
+import { Apartment, BLOCKS_TOP_TO_BOTTOM, BlockName, FloorName, GateCard, apartmentSide } from '../models/building';
+import {
+  CollectionStatus,
+  DEFAULT_PAYMENT_COLLECTIONS,
+  PaymentCollection,
+  collectionColor,
+  collectionName,
+  collectionStatuses,
+  incomeByApartment,
+  remainingAmount,
+} from '../models/payments';
 import { Transaction } from '../services/finance.service';
 import { TranslationService } from '../services/translation.service';
 
@@ -69,8 +79,12 @@ type Connector = 'hallway' | 'courtyard' | null;
                           {{ aptGateCards(apt).length }}
                         </span>
                       }
-                      @if (apt.has_paid) {
-                        <span class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-white text-[9px] leading-none flex items-center justify-center shadow">✓</span>
+                      @if (paidStatuses(apt).length) {
+                        <span class="absolute -top-1 -right-1 flex gap-0.5">
+                          @for (s of paidStatuses(apt); track s.collection.id) {
+                            <span class="w-4 h-4 rounded-full text-white text-[9px] leading-none flex items-center justify-center shadow" [class]="color(s.collection).badge" [attr.title]="name(s.collection)">✓</span>
+                          }
+                        </span>
                       }
                     </button>
                   } @else {
@@ -98,8 +112,12 @@ type Connector = 'hallway' | 'courtyard' | null;
                           {{ aptGateCards(apt).length }}
                         </span>
                       }
-                      @if (apt.has_paid) {
-                        <span class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-white text-[9px] leading-none flex items-center justify-center shadow">✓</span>
+                      @if (paidStatuses(apt).length) {
+                        <span class="absolute -top-1 -right-1 flex gap-0.5">
+                          @for (s of paidStatuses(apt); track s.collection.id) {
+                            <span class="w-4 h-4 rounded-full text-white text-[9px] leading-none flex items-center justify-center shadow" [class]="color(s.collection).badge" [attr.title]="name(s.collection)">✓</span>
+                          }
+                        </span>
                       }
                     </button>
                   } @else {
@@ -147,17 +165,26 @@ type Connector = 'hallway' | 'courtyard' | null;
             class="absolute top-3 right-3 w-7 h-7 rounded-full bg-slate-700 hover:bg-slate-600 text-white flex items-center justify-center">✕</button>
           <p class="font-bold text-white mb-1 pr-8">{{ t.t('apartmentLabel') }} {{ apt.apt_number }}</p>
           <p class="text-slate-400 text-xs mb-2">{{ apt.floor }} · {{ t.t(meta(apt.block).titleKey) }}</p>
-          <p class="mb-1">
-            {{ t.t('status') }}:
-            <span [class.text-emerald-400]="apt.has_paid" [class.text-red-400]="!apt.has_paid">
-              {{ apt.has_paid ? '✓ ' + t.t('paid') + ' ' + maintenanceFee() + ' LE' : t.t('unpaid') }}
-            </span>
-          </p>
+          <p class="mb-1">{{ t.t('status') }}:</p>
+          @for (s of statuses(apt); track s.collection.id) {
+            <p class="mb-1 flex justify-between gap-3 text-xs">
+              <span [class]="color(s.collection).text">● {{ name(s.collection) }}</span>
+              <span [class.text-emerald-400]="s.paid" [class.text-red-400]="!s.paid">
+                @if (s.paid) {
+                  ✓ {{ t.t('paid') }} {{ s.collection.amount }} LE
+                } @else if (s.covered > 0) {
+                  {{ t.t('partialPaid', { paid: s.covered, amount: s.collection.amount }) }}
+                } @else {
+                  {{ t.t('unpaid') }} ({{ s.collection.amount }} LE)
+                }
+              </span>
+            </p>
+          }
           <p class="mb-1">{{ hasInfo(apt) ? (apt.is_rented ? t.t('rented') : t.t('ownerOccupied')) : t.t('noInfoOnFile') }}</p>
-          @if (!apt.has_paid && paymentUrl()) {
+          @if (remaining(apt) > 0 && paymentUrl()) {
             <a [href]="paymentUrl()" target="_blank" rel="noopener"
               class="block text-center mt-2 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">
-              💳 {{ t.t('payMaintenance') }} ({{ maintenanceFee() }} LE)
+              💳 {{ t.t('payMaintenance') }} ({{ remaining(apt) }} LE)
             </a>
           }
           @if (aptPayments(apt).length) {
@@ -220,7 +247,7 @@ export class BuildingPlanComponent {
   editable = input(false);
   transactions = input<Transaction[]>([]);
   gateCards = input<GateCard[]>([]);
-  maintenanceFee = input<number>(MAINTENANCE_FEE);
+  collections = input<PaymentCollection[]>(DEFAULT_PAYMENT_COLLECTIONS);
   showGateCardNumbers = input(false);
   showAddTransaction = input(false);
   paymentUrl = input<string | null>(null);
@@ -231,6 +258,28 @@ export class BuildingPlanComponent {
   selected = signal<Apartment | null>(null);
 
   floorApts = computed(() => this.apartments().filter(a => a.floor === this.floor()));
+
+  private incomeByApt = computed(() => incomeByApartment(this.transactions()));
+
+  statuses(apt: Apartment): CollectionStatus[] {
+    return collectionStatuses(this.incomeByApt().get(apt.apt_number) ?? 0, this.collections());
+  }
+
+  paidStatuses(apt: Apartment): CollectionStatus[] {
+    return this.statuses(apt).filter(s => s.paid);
+  }
+
+  remaining(apt: Apartment): number {
+    return remainingAmount(this.incomeByApt().get(apt.apt_number) ?? 0, this.collections());
+  }
+
+  color(collection: PaymentCollection) {
+    return collectionColor(collection);
+  }
+
+  name(collection: PaymentCollection): string {
+    return collectionName(collection, this.t.lang());
+  }
 
   visibleBlocks = computed(() => BLOCKS_TOP_TO_BOTTOM);
 

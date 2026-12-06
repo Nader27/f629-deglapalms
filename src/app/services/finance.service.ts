@@ -1,13 +1,23 @@
 import { Injectable, signal, computed } from '@angular/core';
 import { SupabaseService, Transaction } from './supabase.service';
-import { DEFAULT_SETTINGS } from '../models/settings';
+import {
+  DEFAULT_PAYMENT_COLLECTIONS,
+  PaymentCollection,
+  activeCollections,
+  incomeByApartment,
+  remainingAmount,
+  totalDue,
+} from '../models/payments';
 
 export type { Transaction };
 
 @Injectable({ providedIn: 'root' })
 export class FinanceService {
   transactions = signal<Transaction[]>([]);
-  maintenanceFee = signal(DEFAULT_SETTINGS.maintenance_fee);
+  collections = signal<PaymentCollection[]>(DEFAULT_PAYMENT_COLLECTIONS);
+  activeCollections = computed(() => activeCollections(this.collections()));
+  totalDue = computed(() => totalDue(this.collections()));
+  incomeByApartment = computed(() => incomeByApartment(this.transactions()));
 
   // Computed signals for instant updates
   totalIncome = computed(() =>
@@ -27,8 +37,24 @@ export class FinanceService {
 
   constructor(private supabase: SupabaseService) { }
 
-  setMaintenanceFee(fee: number) {
-    this.maintenanceFee.set(fee);
+  setCollections(collections: PaymentCollection[]) {
+    this.collections.set([...collections].sort((a, b) => a.id - b.id));
+  }
+
+  async loadCollections() {
+    try {
+      this.setCollections(await this.supabase.getPaymentCollections());
+    } catch {
+      this.setCollections(DEFAULT_PAYMENT_COLLECTIONS);
+    }
+  }
+
+  incomeFor(aptNumber: string): number {
+    return this.incomeByApartment().get(aptNumber) ?? 0;
+  }
+
+  remainingFor(aptNumber: string): number {
+    return remainingAmount(this.incomeFor(aptNumber), this.collections());
   }
 
   async loadTransactions() {
@@ -59,6 +85,6 @@ export class FinanceService {
   }
 
   private async syncApartment(aptNumber: string | null | undefined) {
-    if (aptNumber) await this.supabase.syncApartmentPaymentStatus(aptNumber, this.maintenanceFee());
+    if (aptNumber) await this.supabase.syncApartmentPaymentStatus(aptNumber, this.collections());
   }
 }

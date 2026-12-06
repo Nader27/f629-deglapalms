@@ -67,25 +67,48 @@ CREATE POLICY "Admin Full Access Transactions" ON transactions FOR ALL USING (au
 CREATE TABLE app_settings (
   id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id), -- forces exactly one row
   payment_url TEXT,
-  whatsapp_url TEXT,
-  maintenance_fee DECIMAL(10, 2) NOT NULL DEFAULT 2000
+  whatsapp_url TEXT
 );
 
 ALTER TABLE app_settings ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Public Read Settings" ON app_settings FOR SELECT USING (true);
 CREATE POLICY "Admin Full Access Settings" ON app_settings FOR ALL USING (auth.role() = 'authenticated');
 
-INSERT INTO app_settings (id, payment_url, whatsapp_url, maintenance_fee) VALUES (true, NULL, NULL, 2000);
+INSERT INTO app_settings (id, payment_url, whatsapp_url) VALUES (true, NULL, NULL);
 
--- 5. Gate cards (RFID card assignments; NULL apartment means unassigned)
+-- 4b. Payment collections (up to 3 amounts collected per apartment, e.g. Gate then Cameras).
+-- Apartment income fills collections in slot order; check N is earned once income covers slots 1..N.
+CREATE TABLE payment_collections (
+  id SMALLINT PRIMARY KEY CHECK (id BETWEEN 1 AND 3),
+  name_en VARCHAR(100) NOT NULL,
+  name_ar VARCHAR(100) NOT NULL,
+  amount DECIMAL(10, 2) NOT NULL CHECK (amount >= 0),
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+ALTER TABLE payment_collections ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Public Read Payment Collections" ON payment_collections FOR SELECT USING (true);
+CREATE POLICY "Admin Full Access Payment Collections" ON payment_collections FOR ALL USING (auth.role() = 'authenticated') WITH CHECK (auth.role() = 'authenticated');
+
+INSERT INTO payment_collections (id, name_en, name_ar, amount) VALUES
+  (1, 'Gate', 'البوابة', 2000),
+  (2, 'Building Cameras', 'كاميرات المبنى', 1000);
+
+-- 5. Gate cards (RFID card assignments). A card is held by an apartment OR a staff role (security/admin) or is unassigned
+--    when both are NULL; blocked = lost/stolen and never assigned.
 CREATE TABLE gate_cards (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   card_id VARCHAR(50) UNIQUE NOT NULL,
   apt_number VARCHAR(10) REFERENCES apartments(apt_number) ON DELETE SET NULL,
+  staff_role VARCHAR(20) CHECK (staff_role IN ('security', 'admin')),
+  is_blocked BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
 ALTER TABLE gate_cards ADD CONSTRAINT gate_cards_numeric_id CHECK (card_id ~ '^[0-9]{10}$');
+ALTER TABLE gate_cards ADD CONSTRAINT gate_cards_single_holder CHECK (apt_number IS NULL OR staff_role IS NULL);
+ALTER TABLE gate_cards ADD CONSTRAINT gate_cards_blocked_unassigned CHECK (NOT is_blocked OR (apt_number IS NULL AND staff_role IS NULL));
 CREATE UNIQUE INDEX gate_cards_card_id_unique ON gate_cards(card_id);
 
 ALTER TABLE gate_cards ENABLE ROW LEVEL SECURITY;

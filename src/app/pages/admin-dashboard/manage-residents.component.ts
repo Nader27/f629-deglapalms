@@ -6,8 +6,20 @@ import { SupabaseService } from '../../services/supabase.service';
 import { FinanceService } from '../../services/finance.service';
 import { BuildingPlanComponent } from '../../components/building-plan.component';
 import { FloorTabsComponent } from '../../components/floor-tabs.component';
-import { Apartment, FLOORS, FloorName, GateCard, MAINTENANCE_FEE, ResidentInfoApproval, generateBuildingLayout } from '../../models/building';
+import { Apartment, FLOORS, FloorName, GateCard, ResidentInfoApproval, generateBuildingLayout } from '../../models/building';
 import { AppSettings, DEFAULT_SETTINGS } from '../../models/settings';
+import {
+  CollectionStatus,
+  MAX_PAYMENT_COLLECTIONS,
+  PaymentCollection,
+  collectionColor,
+  collectionStatuses,
+  isFullyPaid,
+  nextCollectionSlot,
+  nextUnpaidCollection,
+} from '../../models/payments';
+
+type CollectionForm = PaymentCollection & { saved: boolean };
 
 @Component({
   selector: 'app-manage-residents',
@@ -18,7 +30,7 @@ import { AppSettings, DEFAULT_SETTINGS } from '../../models/settings';
       <header class="flex flex-wrap items-center justify-between gap-4 mb-6">
         <div>
           <h1 class="text-2xl font-bold text-slate-800">Manage Residents</h1>
-          <p class="text-slate-500 text-sm">Maintenance fee per apartment: {{ fee }} LE</p>
+          <p class="text-slate-500 text-sm">Per apartment: {{ feesSummary() }}</p>
         </div>
         <nav class="flex gap-3">
           <a routerLink="/admin/finance" class="px-4 py-2 rounded-lg bg-slate-800 text-white text-sm hover:bg-slate-700">Finance →</a>
@@ -39,7 +51,7 @@ import { AppSettings, DEFAULT_SETTINGS } from '../../models/settings';
 
       <div class="mb-6 p-4 rounded-lg bg-white border border-slate-200">
         <p class="text-sm font-semibold text-slate-800 mb-3">Links shown to residents</p>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
             <label class="block text-xs text-slate-500 mb-1">Payment URL (shown as "Pay Maintenance" on unpaid apartments)</label>
             <input [(ngModel)]="settingsForm.payment_url" placeholder="https://..."
@@ -50,11 +62,6 @@ import { AppSettings, DEFAULT_SETTINGS } from '../../models/settings';
             <input [(ngModel)]="settingsForm.whatsapp_url" placeholder="https://chat.whatsapp.com/..."
               class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           </div>
-          <div>
-            <label class="block text-xs text-slate-500 mb-1">Maintenance Fee (LE)</label>
-            <input type="number" min="0" step="0.01" [(ngModel)]="settingsForm.maintenance_fee"
-              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-          </div>
         </div>
         <button (click)="saveSettings()" [disabled]="savingSettings()"
           class="mt-3 px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm hover:bg-indigo-500 disabled:opacity-50">
@@ -62,19 +69,75 @@ import { AppSettings, DEFAULT_SETTINGS } from '../../models/settings';
         </button>
       </div>
 
+      <div class="mb-6 p-4 rounded-lg bg-white border border-slate-200">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-1">
+          <p class="text-sm font-semibold text-slate-800">Payment collections ({{ collectionForms().length }} / {{ maxCollections }})</p>
+          <button type="button" (click)="startCollection()" [disabled]="collectionForms().length >= maxCollections"
+            class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-sm hover:bg-emerald-500 disabled:opacity-50">
+            + Start new collection
+          </button>
+        </div>
+        <p class="text-xs text-slate-500 mb-3">
+          Each apartment's income is applied to active collections in order. Check 1 turns on once the first amount is covered,
+          check 2 once the first + second amounts are covered, and so on. Changing or disabling an earlier collection shifts later checks.
+        </p>
+        <div class="space-y-2">
+          @for (form of collectionForms(); track form.id; let last = $last) {
+            <div class="grid grid-cols-2 md:grid-cols-[auto_1fr_1fr_8rem_auto_auto] gap-2 items-end rounded-lg border border-slate-200 p-2">
+              <span class="self-center w-7 h-7 rounded-full text-white text-xs font-bold flex items-center justify-center" [class]="color(form).badge">{{ form.id }}</span>
+              <div>
+                <label class="block text-xs text-slate-500 mb-1">Name (English)</label>
+                <input [(ngModel)]="form.name_en" placeholder="e.g. Building Cameras" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-500 mb-1">Name (Arabic)</label>
+                <input [(ngModel)]="form.name_ar" dir="rtl" placeholder="مثال: كاميرات المبنى" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-500 mb-1">Amount (LE)</label>
+                <input type="number" min="0" step="0.01" [(ngModel)]="form.amount" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+              <label class="flex items-center gap-2 text-sm text-slate-700 py-2">
+                <input type="checkbox" [(ngModel)]="form.is_active" /> Active
+              </label>
+              <div class="flex gap-2 py-1">
+                <button type="button" (click)="saveCollection(form)" [disabled]="collectionAction() === form.id"
+                  class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs hover:bg-indigo-500 disabled:opacity-50">
+                  {{ collectionAction() === form.id ? 'Saving…' : (form.saved ? 'Save' : 'Create') }}
+                </button>
+                @if (last) {
+                  <button type="button" (click)="deleteCollection(form)" [disabled]="collectionAction() === form.id"
+                    class="px-3 py-1.5 rounded-lg border border-red-300 text-red-600 text-xs hover:bg-red-50 disabled:opacity-50">
+                    {{ form.saved ? 'Delete' : 'Discard' }}
+                  </button>
+                }
+              </div>
+            </div>
+          } @empty {
+            <p class="text-sm text-slate-500">No collections yet. Start one to begin tracking payments.</p>
+          }
+        </div>
+        @if (collectionError()) {
+          <p class="text-red-600 text-sm mt-2">{{ collectionError() }}</p>
+        }
+      </div>
+
       <section class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
         <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
           <p class="text-slate-500 text-xs uppercase">Total Apartments</p>
           <p class="text-2xl font-bold text-slate-800">{{ stats().total }}</p>
         </div>
-        <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
-          <p class="text-slate-500 text-xs uppercase">Paid</p>
-          <p class="text-2xl font-bold text-emerald-600">{{ stats().paid }}</p>
-        </div>
-        <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
-          <p class="text-slate-500 text-xs uppercase">Unpaid</p>
-          <p class="text-2xl font-bold text-red-500">{{ stats().unpaid }}</p>
-        </div>
+        @for (item of stats().collections; track item.collection.id) {
+          <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+            <p class="text-slate-500 text-xs uppercase">{{ item.collection.name_en }} ({{ item.collection.amount }} LE)</p>
+            <p class="text-2xl font-bold">
+              <span class="text-emerald-600">{{ item.paid }}</span>
+              <span class="text-slate-400 text-base"> paid · </span>
+              <span class="text-red-500">{{ item.unpaid }}</span>
+              <span class="text-slate-400 text-base"> unpaid</span>
+            </p>
+          </div>
+        }
         <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
           <p class="text-slate-500 text-xs uppercase">Rented</p>
           <p class="text-2xl font-bold text-indigo-600">{{ stats().rented }}</p>
@@ -127,7 +190,7 @@ import { AppSettings, DEFAULT_SETTINGS } from '../../models/settings';
         <div class="flex gap-3 items-start">
           <app-floor-tabs [floors]="floors" [selected]="selectedFloor()" (floorChange)="selectedFloor.set($event)" />
           <div class="flex-1 min-w-0">
-            <app-building-plan [apartments]="apartments()" [floor]="selectedFloor()" [transactions]="finance.transactions()" [gateCards]="gateCards()" [maintenanceFee]="fee" [showGateCardNumbers]="true" [showAddTransaction]="true" [showPersonalInfo]="true" [editable]="true" (edit)="openEdit($event)" (addTransaction)="openTransaction($event)" />
+            <app-building-plan [apartments]="apartments()" [floor]="selectedFloor()" [transactions]="finance.transactions()" [gateCards]="gateCards()" [collections]="finance.collections()" [showGateCardNumbers]="true" [showAddTransaction]="true" [showPersonalInfo]="true" [editable]="true" (edit)="openEdit($event)" (addTransaction)="openTransaction($event)" />
           </div>
         </div>
       </div>
@@ -145,7 +208,10 @@ import { AppSettings, DEFAULT_SETTINGS } from '../../models/settings';
                 <th class="text-left px-4 py-3">Floor / Block</th>
                 <th class="text-left px-4 py-3">Contact</th>
                 <th class="text-left px-4 py-3">Rented</th>
-                <th class="text-left px-4 py-3">Paid ({{ fee }} LE)</th>
+                @for (collection of finance.activeCollections(); track collection.id) {
+                  <th class="text-left px-4 py-3">{{ collection.name_en }} ({{ collection.amount }} LE)</th>
+                }
+                <th class="text-left px-4 py-3">Remaining</th>
                 <th class="text-left px-4 py-3">Actions</th>
               </tr>
             </thead>
@@ -169,14 +235,18 @@ import { AppSettings, DEFAULT_SETTINGS } from '../../models/settings';
                       {{ apt.is_rented ? 'Rented' : 'Owner-occupied' }}
                     </button>
                   </td>
-                  <td class="px-4 py-2">
-                    <span
-                      class="px-2 py-1 rounded text-xs font-medium"
-                      [class.bg-emerald-100]="apt.has_paid" [class.text-emerald-700]="apt.has_paid"
-                      [class.bg-red-100]="!apt.has_paid" [class.text-red-600]="!apt.has_paid">
-                      {{ apt.has_paid ? 'Paid' : 'Unpaid' }}
-                    </span>
-                  </td>
+                  @for (status of statusesFor(apt); track status.collection.id) {
+                    <td class="px-4 py-2">
+                      <span
+                        class="px-2 py-1 rounded text-xs font-medium"
+                        [class.bg-emerald-100]="status.paid" [class.text-emerald-700]="status.paid"
+                        [class.bg-amber-100]="!status.paid && status.covered > 0" [class.text-amber-700]="!status.paid && status.covered > 0"
+                        [class.bg-red-100]="!status.paid && !status.covered" [class.text-red-600]="!status.paid && !status.covered">
+                        {{ status.paid ? 'Paid' : (status.covered > 0 ? 'Partial ' + status.covered + ' LE' : 'Unpaid') }}
+                      </span>
+                    </td>
+                  }
+                  <td class="px-4 py-2 text-slate-600">{{ finance.remainingFor(apt.apt_number) }} LE</td>
                   <td class="px-4 py-2">
                     <button (click)="openEdit(apt)" class="text-indigo-600 hover:underline text-xs">Edit</button>
                   </td>
@@ -240,6 +310,7 @@ import { AppSettings, DEFAULT_SETTINGS } from '../../models/settings';
               <div>
                 <label class="block text-xs text-slate-500 mb-1">Amount (LE)</label>
                 <input type="number" min="0" step="0.01" [(ngModel)]="transactionForm.amount" class="w-full rounded-lg border border-slate-300 px-3 py-2" />
+                <p class="text-xs text-slate-500 mt-1">Remaining: {{ finance.remainingFor(apt.apt_number) }} LE</p>
               </div>
               <div>
                 <label class="block text-xs text-slate-500 mb-1">Type</label>
@@ -273,10 +344,11 @@ import { AppSettings, DEFAULT_SETTINGS } from '../../models/settings';
 })
 export class ManageResidentsComponent implements OnInit {
   readonly floors = FLOORS;
+  readonly maxCollections = MAX_PAYMENT_COLLECTIONS;
 
-  get fee(): number {
-    return Number(this.settingsForm.maintenance_fee || MAINTENANCE_FEE);
-  }
+  collectionForms = signal<CollectionForm[]>([]);
+  collectionAction = signal<number | null>(null);
+  collectionError = signal('');
 
   apartments = signal<Apartment[]>([]);
   gateCards = signal<GateCard[]>([]);
@@ -316,38 +388,105 @@ export class ManageResidentsComponent implements OnInit {
 
   stats = computed(() => {
     const list = this.apartments();
+    const income = this.finance.incomeByApartment();
+    const collections = this.finance.collections();
+    const statuses = list.map(a => collectionStatuses(income.get(a.apt_number) ?? 0, collections));
     return {
       total: list.length,
-      paid: list.filter(a => a.has_paid).length,
-      unpaid: list.filter(a => !a.has_paid).length,
       rented: list.filter(a => a.is_rented).length,
+      collections: this.finance.activeCollections().map((collection, index) => {
+        const paid = statuses.filter(s => s[index]?.paid).length;
+        return { collection, paid, unpaid: list.length - paid };
+      }),
     };
+  });
+
+  feesSummary = computed(() => {
+    const active = this.finance.activeCollections();
+    if (!active.length) return 'no active collections';
+    const parts = active.map(c => `${c.name_en} ${c.amount} LE`).join(' · ');
+    return active.length > 1 ? `${parts} (total ${this.finance.totalDue()} LE)` : parts;
   });
 
   constructor(private supabase: SupabaseService, public finance: FinanceService) { }
 
   async ngOnInit() {
-    await Promise.all([this.load(), this.loadGateCards(), this.loadApprovals(), this.finance.loadTransactions(), this.loadSettings()]);
+    await Promise.all([this.load(), this.loadGateCards(), this.loadApprovals(), this.finance.loadTransactions(), this.loadCollections(), this.loadSettings()]);
     await this.syncPaymentStatuses();
+  }
+
+  color(collection: Pick<PaymentCollection, 'id'>) {
+    return collectionColor(collection);
+  }
+
+  statusesFor(apt: Apartment): CollectionStatus[] {
+    return collectionStatuses(this.finance.incomeFor(apt.apt_number), this.finance.collections());
+  }
+
+  async loadCollections() {
+    await this.finance.loadCollections();
+    this.collectionForms.set(this.finance.collections().map(c => ({ ...c, saved: true })));
+  }
+
+  startCollection() {
+    const slot = nextCollectionSlot(this.collectionForms());
+    if (slot === null) return;
+    this.collectionError.set('');
+    this.collectionForms.update(list => [...list, { id: slot, name_en: '', name_ar: '', amount: 0, is_active: true, saved: false }]);
+  }
+
+  async saveCollection(form: CollectionForm) {
+    const amount = Number(form.amount);
+    if (!form.name_en.trim() || !form.name_ar.trim() || !Number.isFinite(amount) || amount < 0) {
+      this.collectionError.set('Enter an English name, an Arabic name and a non-negative amount.');
+      return;
+    }
+
+    this.collectionAction.set(form.id);
+    this.collectionError.set('');
+    try {
+      const saved = await this.supabase.upsertPaymentCollection({ ...form, amount });
+      this.collectionForms.update(list => list.map(item => (item.id === saved.id ? { ...saved, saved: true } : item)));
+      this.finance.setCollections([...this.finance.collections().filter(c => c.id !== saved.id), saved]);
+      await this.syncPaymentStatuses();
+    } catch (error) {
+      this.collectionError.set((error as { message?: string }).message || 'Could not save the collection.');
+    } finally {
+      this.collectionAction.set(null);
+    }
+  }
+
+  async deleteCollection(form: CollectionForm) {
+    if (form.saved && !confirm(`Delete the "${form.name_en}" collection? Payments stay recorded, but this check will disappear.`)) return;
+
+    this.collectionAction.set(form.id);
+    this.collectionError.set('');
+    try {
+      if (form.saved) await this.supabase.deletePaymentCollection(form.id);
+      this.collectionForms.update(list => list.filter(item => item.id !== form.id));
+      if (form.saved) {
+        this.finance.setCollections(this.finance.collections().filter(c => c.id !== form.id));
+        await this.syncPaymentStatuses();
+      }
+    } catch (error) {
+      this.collectionError.set((error as { message?: string }).message || 'Could not delete the collection.');
+    } finally {
+      this.collectionAction.set(null);
+    }
   }
 
   async loadSettings() {
     try {
       this.settingsForm = await this.supabase.getSettings();
-      this.finance.setMaintenanceFee(this.fee);
     } catch {
       this.settingsForm = { ...DEFAULT_SETTINGS };
-      this.finance.setMaintenanceFee(this.fee);
     }
   }
 
   async saveSettings() {
     this.savingSettings.set(true);
     try {
-      this.settingsForm.maintenance_fee = Math.max(0, Number(this.settingsForm.maintenance_fee) || 0);
       this.settingsForm = await this.supabase.updateSettings(this.settingsForm);
-      this.finance.setMaintenanceFee(this.fee);
-      await this.syncPaymentStatuses();
     } finally {
       this.savingSettings.set(false);
     }
@@ -366,7 +505,7 @@ export class ManageResidentsComponent implements OnInit {
 
   async loadGateCards() {
     try {
-      this.gateCards.set(await this.supabase.getGateCards());
+      this.gateCards.set(await this.supabase.getAssignedGateCards());
     } catch {
       this.gateCards.set([]);
     }
@@ -381,10 +520,13 @@ export class ManageResidentsComponent implements OnInit {
   }
 
   openTransaction(apt: Apartment) {
+    const income = this.finance.incomeFor(apt.apt_number);
+    const next = nextUnpaidCollection(income, this.finance.collections());
+    const remaining = this.finance.remainingFor(apt.apt_number);
     this.transactionTarget.set(apt);
     this.transactionForm = {
-      title: `Maintenance - Apt ${apt.apt_number}`,
-      amount: this.fee,
+      title: `${next?.name_en || 'Maintenance'} - Apt ${apt.apt_number}`,
+      amount: remaining > 0 ? remaining : null,
       type: 'income',
     };
     this.transactionFile = null;
@@ -433,18 +575,14 @@ export class ManageResidentsComponent implements OnInit {
   }
 
   private async syncPaymentStatuses() {
-    const incomeByApartment = new Map<string, number>();
-    for (const transaction of this.finance.transactions()) {
-      if (transaction.type !== 'income' || !transaction.apt_number) continue;
-      incomeByApartment.set(transaction.apt_number, (incomeByApartment.get(transaction.apt_number) ?? 0) + Number(transaction.amount));
-    }
+    const incomeByApartment = this.finance.incomeByApartment();
+    const collections = this.finance.collections();
+    const paidFor = (apt: Apartment) => isFullyPaid(incomeByApartment.get(apt.apt_number) ?? 0, collections);
 
     const updates = this.apartments()
-      .filter(apt => apt.has_paid !== ((incomeByApartment.get(apt.apt_number) ?? 0) >= this.fee))
+      .filter(apt => apt.has_paid !== paidFor(apt))
       .map(async apt => {
-        const updated = await this.supabase.updateApartment(apt.apt_number, {
-          has_paid: (incomeByApartment.get(apt.apt_number) ?? 0) >= this.fee,
-        });
+        const updated = await this.supabase.updateApartment(apt.apt_number, { has_paid: paidFor(apt) });
         this.patchLocal(updated);
       });
     await Promise.all(updates);

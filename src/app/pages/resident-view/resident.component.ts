@@ -12,11 +12,11 @@ import {
   FLOORS,
   FloorName,
   GateCard,
-  MAINTENANCE_FEE,
   ResidentInfoApproval,
   generateBuildingLayout,
 } from '../../models/building';
 import { AppSettings, DEFAULT_SETTINGS } from '../../models/settings';
+import { PaymentCollection, collectionColor, collectionName, collectionStatuses } from '../../models/payments';
 
 @Component({
   selector: 'app-resident-view',
@@ -27,7 +27,7 @@ import { AppSettings, DEFAULT_SETTINGS } from '../../models/settings';
       <header class="flex flex-wrap items-center justify-between gap-4 mb-6">
         <div>
           <h1 class="text-2xl font-bold">{{ t.t('appTitle') }}</h1>
-          <p class="text-slate-400 text-sm">{{ t.t('maintenanceFee', { fee: settings().maintenance_fee }) }}</p>
+          <p class="text-slate-400 text-sm">{{ t.t('feesPerApartment', { fees: feesSummary() }) }}</p>
         </div>
         <div class="flex gap-2">
           <button (click)="t.toggle()" class="px-4 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-sm">
@@ -50,16 +50,28 @@ import { AppSettings, DEFAULT_SETTINGS } from '../../models/settings';
         </button>
         <div class="bg-slate-800 rounded-xl p-4 border border-slate-700">
           <p class="text-slate-400 text-xs uppercase">{{ t.t('paymentProgress') }}</p>
-          <p class="text-2xl font-bold">{{ t.t('paidOf', { paid: progress().paid, total: progress().total }) }}</p>
-          <div class="h-2 mt-2 rounded-full bg-slate-700 overflow-hidden">
-            <div class="h-full bg-emerald-500" [style.width.%]="progress().percent"></div>
-          </div>
+          @for (item of progress(); track item.collection.id) {
+            <div class="mt-2">
+              <div class="flex justify-between gap-2 text-sm">
+                <span class="font-semibold" [class]="color(item.collection).text">{{ name(item.collection) }}</span>
+                <span>{{ t.t('paidOf', { paid: item.paid, total: item.total }) }}</span>
+              </div>
+              <div class="h-2 mt-1 rounded-full bg-slate-700 overflow-hidden">
+                <div class="h-full" [class]="color(item.collection).bar" [style.width.%]="item.percent"></div>
+              </div>
+            </div>
+          }
         </div>
         <div class="bg-slate-800 rounded-xl p-4 border border-slate-700 flex flex-wrap items-center gap-3 text-xs">
           <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-sky-700 inline-block"></span> {{ t.t('ownerOccupied') }}</span>
           <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-violet-700 inline-block"></span> {{ t.t('rented') }}</span>
           <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-slate-700 inline-block"></span> {{ t.t('noInfo') }}</span>
-          <span class="flex items-center gap-1">✓ {{ t.t('paid') }}</span>
+          @for (collection of finance.activeCollections(); track collection.id) {
+            <span class="flex items-center gap-1">
+              <span class="w-4 h-4 rounded-full text-white text-[9px] flex items-center justify-center" [class]="color(collection).badge">✓</span>
+              {{ t.t('paid') }} {{ name(collection) }}
+            </span>
+          }
         </div>
       </section>
 
@@ -69,7 +81,7 @@ import { AppSettings, DEFAULT_SETTINGS } from '../../models/settings';
         <div class="flex gap-3 items-start">
           <app-floor-tabs [floors]="floors" [selected]="selectedFloor()" (floorChange)="selectedFloor.set($event)" />
           <div class="flex-1 min-w-0">
-            <app-building-plan [apartments]="apartments()" [floor]="selectedFloor()" [transactions]="finance.transactions()" [gateCards]="gateCards()" [maintenanceFee]="settings().maintenance_fee" [paymentUrl]="settings().payment_url" [showPersonalInfo]="true" [editable]="true" (edit)="openInfoRequest($event)" />
+            <app-building-plan [apartments]="apartments()" [floor]="selectedFloor()" [transactions]="finance.transactions()" [gateCards]="gateCards()" [collections]="finance.collections()" [paymentUrl]="settings().payment_url" [showPersonalInfo]="true" [editable]="true" (edit)="openInfoRequest($event)" />
           </div>
         </div>
       }
@@ -176,7 +188,6 @@ import { AppSettings, DEFAULT_SETTINGS } from '../../models/settings';
   `,
 })
 export class ResidentComponent implements OnInit {
-  readonly fee = MAINTENANCE_FEE;
   readonly floors = FLOORS;
 
   loading = signal(true);
@@ -193,15 +204,34 @@ export class ResidentComponent implements OnInit {
 
   progress = computed(() => {
     const list = this.apartments();
-    const paid = list.filter(a => a.has_paid).length;
+    const income = this.finance.incomeByApartment();
+    const collections = this.finance.collections();
     const total = list.length;
-    return { paid, total, percent: total ? Math.round((paid / total) * 100) : 0 };
+    return this.finance.activeCollections().map((collection, index) => {
+      const paid = list.filter(a => collectionStatuses(income.get(a.apt_number) ?? 0, collections)[index]?.paid).length;
+      return { collection, paid, total, percent: total ? Math.round((paid / total) * 100) : 0 };
+    });
+  });
+
+  feesSummary = computed(() => {
+    const active = this.finance.activeCollections();
+    const parts = active.map(c => `${this.name(c)} ${c.amount} LE`);
+    if (active.length > 1) parts.push(this.t.t('totalDue', { amount: this.finance.totalDue() }));
+    return parts.join(' · ');
   });
 
   constructor(private supabase: SupabaseService, public finance: FinanceService, public t: TranslationService) { }
 
   async ngOnInit() {
-    await Promise.all([this.load(), this.loadGateCards(), this.finance.loadTransactions(), this.loadSettings()]);
+    await Promise.all([this.load(), this.loadGateCards(), this.finance.loadTransactions(), this.finance.loadCollections(), this.loadSettings()]);
+  }
+
+  color(collection: PaymentCollection) {
+    return collectionColor(collection);
+  }
+
+  name(collection: PaymentCollection): string {
+    return collectionName(collection, this.t.lang());
   }
 
   async loadSettings() {
@@ -214,7 +244,7 @@ export class ResidentComponent implements OnInit {
 
   async loadGateCards() {
     try {
-      this.gateCards.set(await this.supabase.getGateCards());
+      this.gateCards.set(await this.supabase.getAssignedGateCards());
     } catch {
       this.gateCards.set([]);
     }
