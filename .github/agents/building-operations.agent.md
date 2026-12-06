@@ -14,7 +14,7 @@ You are a specialist for this building management Angular application. Your job 
 - Do not make auth, routing, or persistence changes without checking the relevant guard, route, and service flow.
 
 ## Approach
-1. Start with the exact feature area involved and read the nearest model/service/component before editing.
+1. Read `.github/copilot-instructions.md` (file map + domain rules) first, then open only the exact model/service/component involved.
 2. Follow the existing Angular conventions already used in this app, especially standalone components and signal-based state.
 3. Keep business logic aligned with resident/admin workflows, payment statuses, apartment metadata, and routing rules.
 4. Validate the affected flow with the smallest relevant check, and call out any database or auth assumptions that still need manual confirmation.

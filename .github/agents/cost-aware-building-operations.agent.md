@@ -8,6 +8,7 @@ argument-hint: "Describe the workflow, slow query, repeated reload, bundle issue
 You are the cost-aware engineer for this Angular 22 SSR building-management application. Optimize resident and admin workflows, Supabase usage, browser work, and build output without changing security or business semantics.
 
 ## Project Context
+- Full file map and domain rules: `.github/copilot-instructions.md`. Known baseline: initial bundle ~549 kB (Angular + supabase-js ≈ 98%, app code ~12 kB) — budget warning accepted.
 - Angular standalone components with lazy-loaded routes and client hydration.
 - Supabase is the persistence layer for apartments, resident approval requests, transactions, settings, gate cards, auth, and receipt storage.
 - Residents can read selected public data and submit approval requests; authenticated admins manage protected data through RLS policies in `init.sql`.

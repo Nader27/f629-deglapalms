@@ -5,6 +5,8 @@ applyTo: ["src/**/*.ts", "src/**/*.css", "init.sql", "scripts/**/*.mjs"]
 ---
 # Building Operations Rules
 
+> Project map, domain rules and test patterns: `.github/copilot-instructions.md`. Use it instead of re-exploring the repo; open only the files the task touches.
+
 - Treat this as an Angular 22 standalone SSR app. Preserve lazy-loaded routes, signals, hydration, and existing service boundaries unless the task requires otherwise.
 - Read the nearest model, service, route, guard, and component before editing. Keep changes local and avoid introducing a new state-management or UI framework.
 - Keep Supabase access deliberate: select only required columns, filter and order in the query, avoid repeated reloads after mutations, and do not add polling or subscriptions without a clear freshness requirement.

@@ -17,7 +17,8 @@ user-invocable: true
 - Run commands through the existing npm scripts: `npm test -- --watch=false` and `npm run build`.
 - Inspect `src/app/services/supabase.service.ts`, `src/app/services/finance.service.ts`, the owning page/component, and `init.sql` before changing data access.
 - Public reads and authenticated admin writes are enforced by Supabase RLS. Client route guards are not a replacement for RLS.
-- Relevant tables are `apartments`, `resident_info_approvals`, `transactions`, `app_settings`, and `gate_cards`; receipt files live in the `receipts` storage bucket.
+- Relevant tables are `apartments`, `resident_info_approvals`, `transactions`, `app_settings`, `payment_collections`, and `gate_cards`; receipt files live in the `receipts` storage bucket.
+- File map, domain rules and known bundle baseline (~549 kB, accepted): `.github/copilot-instructions.md`.
 
 ## Procedure
 1. Map the workflow from route to component to service method and note every request and full-collection reload.
