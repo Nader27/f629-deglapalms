@@ -4,6 +4,7 @@ import { environment } from '../../environments/environment';
 import { Apartment, GateCard, ResidentInfoApproval, StaffRole, normalizeApartmentNumber, normalizeGateCardId } from '../models/building';
 import { AppSettings, DEFAULT_SETTINGS } from '../models/settings';
 import { PaymentCollection, isFullyPaid, normalizeCollection } from '../models/payments';
+import { Gate, VisitorInvitation, GateAccessLog, CreateVisitorInvitationRequest, ApproveInvitationRequest } from '../models/visitor-access';
 import { SessionService } from './session.service';
 
 const GATE_CARD_COLUMNS = 'id, card_id, apt_number, staff_role, is_blocked, created_at';
@@ -236,6 +237,148 @@ export class SupabaseService {
     async deletePaymentCollection(id: number): Promise<void> {
         const { error } = await this.client.from('payment_collections').delete().eq('id', id);
         if (error) throw error;
+    }
+
+    // --- Gates & Visitor Invitations ---
+    async getGates(): Promise<Gate[]> {
+        const { data, error } = await this.client
+            .from('gates')
+            .select('id, name, created_at, updated_at')
+            .order('name', { ascending: true });
+        if (error) throw error;
+        return (data ?? []) as Gate[];
+    }
+
+    async createVisitorInvitation(request: CreateVisitorInvitationRequest): Promise<VisitorInvitation> {
+        const { data, error } = await this.client
+            .from('visitor_invitations')
+            .insert({
+                apartment_number: request.apartment_number,
+                visitor_name: request.visitor_name,
+                gate_id: request.gate_id,
+                date_from: request.date_from,
+                date_to: request.date_to,
+                max_entries: request.max_entries,
+                entries_used: 0,
+                status: 'pending',
+                created_by: (await this.getUser())?.id,
+            })
+            .select('id, apartment_number, visitor_name, gate_id, pin_code, date_from, date_to, max_entries, entries_used, status, created_at, created_by, reviewed_at, reviewed_by, decline_reason')
+            .single();
+        if (error) throw error;
+        return data as VisitorInvitation;
+    }
+
+    async getVisitorInvitations(status?: string): Promise<VisitorInvitation[]> {
+        let query = this.client
+            .from('visitor_invitations')
+            .select('id, apartment_number, visitor_name, gate_id, pin_code, date_from, date_to, max_entries, entries_used, status, created_at, created_by, reviewed_at, reviewed_by, decline_reason');
+        if (status) {
+            query = query.eq('status', status);
+        }
+        const { data, error } = await query.order('created_at', { ascending: false });
+        if (error) throw error;
+        return (data ?? []) as VisitorInvitation[];
+    }
+
+    async getPendingVisitorInvitations(): Promise<VisitorInvitation[]> {
+        return this.getVisitorInvitations('pending');
+    }
+
+    async approveVisitorInvitation(request: ApproveInvitationRequest, pinCode: string): Promise<VisitorInvitation> {
+        const user = await this.getUser();
+        const { data, error } = await this.client
+            .from('visitor_invitations')
+            .update({
+                status: 'approved',
+                pin_code: pinCode,
+                reviewed_at: new Date().toISOString(),
+                reviewed_by: user?.id,
+            })
+            .eq('id', request.id)
+            .select('id, apartment_number, visitor_name, gate_id, pin_code, date_from, date_to, max_entries, entries_used, status, created_at, created_by, reviewed_at, reviewed_by, decline_reason')
+            .single();
+        if (error) throw error;
+        return data as VisitorInvitation;
+    }
+
+    async declineVisitorInvitation(id: string, reason: string): Promise<VisitorInvitation> {
+        const user = await this.getUser();
+        const { data, error } = await this.client
+            .from('visitor_invitations')
+            .update({
+                status: 'declined',
+                decline_reason: reason,
+                reviewed_at: new Date().toISOString(),
+                reviewed_by: user?.id,
+            })
+            .eq('id', id)
+            .select('id, apartment_number, visitor_name, gate_id, pin_code, date_from, date_to, max_entries, entries_used, status, created_at, created_by, reviewed_at, reviewed_by, decline_reason')
+            .single();
+        if (error) throw error;
+        return data as VisitorInvitation;
+    }
+
+    async getVisitorInvitationByPin(pinCode: string): Promise<VisitorInvitation | null> {
+        const { data, error } = await this.client
+            .from('visitor_invitations')
+            .select('id, apartment_number, visitor_name, gate_id, pin_code, date_from, date_to, max_entries, entries_used, status, created_at, created_by, reviewed_at, reviewed_by, decline_reason')
+            .eq('pin_code', pinCode)
+            .eq('status', 'approved')
+            .single();
+        if (error && error.code !== 'PGRST116') throw error; // PGRST116 = no rows found
+        return (data ?? null) as VisitorInvitation | null;
+    }
+
+    async incrementVisitorInvitationUsage(invitationId: string): Promise<VisitorInvitation> {
+        const { data: current, error: fetchError } = await this.client
+            .from('visitor_invitations')
+            .select('entries_used')
+            .eq('id', invitationId)
+            .single();
+        if (fetchError) throw fetchError;
+
+        const { data, error } = await this.client
+            .from('visitor_invitations')
+            .update({
+                entries_used: (current?.entries_used || 0) + 1,
+            })
+            .eq('id', invitationId)
+            .select('id, apartment_number, visitor_name, gate_id, pin_code, date_from, date_to, max_entries, entries_used, status, created_at, created_by, reviewed_at, reviewed_by, decline_reason')
+            .single();
+        if (error) throw error;
+        return data as VisitorInvitation;
+    }
+
+    async logGateAccess(log: Omit<GateAccessLog, 'id' | 'accessed_at'>): Promise<GateAccessLog> {
+        const { data, error } = await this.client
+            .from('gate_access_logs')
+            .insert({
+                gate_id: log.gate_id,
+                source_id: log.source_id || null,
+                apartment_number: log.apartment_number || null,
+                visitor_name: log.visitor_name || null,
+                pin_code: log.pin_code || null,
+                success: log.success,
+                error_message: log.error_message || null,
+                error_code: log.error_code || null,
+                ip_address: log.ip_address || null,
+            })
+            .select('id, gate_id, source_id, apartment_number, visitor_name, pin_code, accessed_at, success, error_message, error_code, ip_address')
+            .single();
+        if (error) throw error;
+        return data as GateAccessLog;
+    }
+
+    async getGateAccessLogs(gateId: string, limit: number = 100): Promise<GateAccessLog[]> {
+        const { data, error } = await this.client
+            .from('gate_access_logs')
+            .select('id, gate_id, source_id, apartment_number, visitor_name, pin_code, accessed_at, success, error_message, error_code, ip_address')
+            .eq('gate_id', gateId)
+            .order('accessed_at', { ascending: false })
+            .limit(limit);
+        if (error) throw error;
+        return (data ?? []) as GateAccessLog[];
     }
 
     // --- Gate cards ---
