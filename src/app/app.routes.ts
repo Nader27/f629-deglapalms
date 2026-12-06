@@ -34,6 +34,10 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/admin-dashboard/manage-visitors.component').then(m => m.AdminVisitorsComponent)
       },
       {
+        path: 'notifications',
+        loadComponent: () => import('./pages/admin-dashboard/admin-notifications.component').then(m => m.AdminNotificationsComponent)
+      },
+      {
         path: 'gate-qr',
         loadComponent: () => import('./pages/admin-dashboard/gate-qr-management.component').then(m => m.GateQrManagementComponent)
       },
@@ -46,6 +50,19 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/admin-dashboard/manage-gate-cards.component').then(m => m.ManageGateCardsComponent)
       },
       { path: '', redirectTo: 'residents', pathMatch: 'full' }
+    ]
+  },
+
+  // Protected Resident Portal
+  {
+    path: 'resident',
+    canActivate: [authGuard],
+    children: [
+      {
+        path: 'visitors',
+        loadComponent: () => import('./pages/resident-view/resident-visitors.component').then(m => m.ResidentVisitorsComponent)
+      },
+      { path: '', redirectTo: 'visitors', pathMatch: 'full' }
     ]
   },
   { path: '**', redirectTo: '' }
