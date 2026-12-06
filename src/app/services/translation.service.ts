@@ -211,6 +211,22 @@ const STRINGS: Record<Lang, Record<string, string>> = {
         'common.copied': 'Copied to clipboard!',
         'common.select': 'Select an option',
         'common.whatsapp': 'Share on WhatsApp',
+        'common.signing_in': 'Signing in…',
+        // Admin Login
+        'admin.login_title': 'Manager Login',
+        'admin.login_subtitle': 'Sign in to manage residents & building finances.',
+        'admin.email': 'Email',
+        'admin.password': 'Password',
+        'admin.sign_in': 'Sign In',
+        'admin.invalid_credentials': 'Invalid email or password.',
+        // Admin Dashboard
+        'admin.dashboard': 'Admin Dashboard',
+        'admin.gate_control': 'Gate Control',
+        'admin.pin_management': 'PIN Management',
+        'admin.audit_log': 'Audit Log',
+        'admin.front_gate': 'Front Gate',
+        'admin.back_gate': 'Back Gate',
+        'admin.download_qr': 'Download QR Code',
     },
     ar: {
         appTitle: '🏢 متابعة صيانة المبنى',
@@ -420,6 +436,22 @@ const STRINGS: Record<Lang, Record<string, string>> = {
         'common.copied': 'تم النسخ إلى الحافظة!',
         'common.select': 'اختر خياراً',
         'common.whatsapp': 'مشاركة عبر الواتساب',
+        'common.signing_in': 'جارٍ الدخول…',
+        // Admin Login
+        'admin.login_title': 'دخول الأدمن',
+        'admin.login_subtitle': 'قم بتسجيل الدخول لإدارة السكان والشؤون المالية للمبنى.',
+        'admin.email': 'البريد الإلكتروني',
+        'admin.password': 'كلمة المرور',
+        'admin.sign_in': 'تسجيل الدخول',
+        'admin.invalid_credentials': 'بريد إلكتروني أو كلمة مرور غير صحيحة.',
+        // Admin Dashboard
+        'admin.dashboard': 'لوحة تحكم الأدمن',
+        'admin.gate_control': 'التحكم بالبوابات',
+        'admin.pin_management': 'إدارة رموز PIN',
+        'admin.audit_log': 'سجل الوصول',
+        'admin.front_gate': 'البوابة الأمامية',
+        'admin.back_gate': 'البوابة الخلفية',
+        'admin.download_qr': 'تحميل رمز QR',
     },
 };
 
@@ -438,9 +470,23 @@ export class TranslationService {
         return text;
     }
 
+    // Aliases for compatibility
+    translate(key: string, params?: Record<string, string | number>): string {
+        return this.t(key, params);
+    }
+
+    setLanguage(lang: Lang): void {
+        this.lang.set(lang);
+        try {
+            localStorage.setItem('lang', lang);
+        } catch {
+            // SSR or storage unavailable — language just won't persist.
+        }
+    }
+
     toggle() {
         const next: Lang = this.lang() === 'en' ? 'ar' : 'en';
-        this.lang.set(next);
+        this.setLanguage(next);
         try {
             localStorage.setItem('lang', next);
         } catch {
