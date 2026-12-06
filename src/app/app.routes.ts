@@ -8,6 +8,12 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/resident-view/resident.component').then(m => m.ResidentComponent)
   },
 
+  // Public Gate Access (dynamic route)
+  {
+    path: 'gate/:id',
+    loadComponent: () => import('./pages/gate/gate-access.component').then(m => m.GateAccessComponent)
+  },
+
   // Admin Login
   {
     path: 'admin/login',
