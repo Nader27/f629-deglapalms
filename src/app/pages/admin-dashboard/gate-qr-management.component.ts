@@ -37,24 +37,7 @@ interface Gate {
           </nav>
         </header>
 
-        <!-- Gate Tabs -->
-        <div class="mb-6">
-          <div class="flex gap-2 border-b border-slate-300">
-            <button 
-              *ngFor="let gate of gates()"
-              (click)="selectedGateId.set(gate.id)"
-              [class.border-b-2]="selectedGateId() === gate.id"
-              [class.border-indigo-600]="selectedGateId() === gate.id"
-              [class.text-indigo-600]="selectedGateId() === gate.id"
-              [class.text-slate-600]="selectedGateId() !== gate.id"
-              class="px-4 py-3 font-semibold text-sm hover:text-indigo-600 transition"
-            >
-              {{ gate.name }} ({{ gate.name_ar }})
-            </button>
-          </div>
-        </div>
-
-        <!-- Sub-tabs: QR Management, PIN Management, Audit Log -->
+        <!-- Main Tabs: QR Code, PIN Management, Audit Log -->
         <div class="mb-6">
           <div class="flex gap-2 border-b border-slate-200 bg-white rounded-t-lg">
             <button 
@@ -92,7 +75,24 @@ interface Gate {
 
         <!-- Tab Content -->
         <div class="bg-white rounded-b-lg shadow-sm border border-slate-200 p-6">
-          <!-- QR Code Tab -->
+          <!-- QR Code Tab with Gate Sub-Tabs -->
+          <div *ngIf="activeTab() === 'qr'">
+            <!-- Gate Sub-Tabs -->
+            <div class="mb-6">
+              <div class="flex gap-2 border-b border-slate-300">
+                <button 
+                  *ngFor="let gate of gates()"
+                  (click)="selectedGateId.set(gate.id)"
+                  [class.border-b-2]="selectedGateId() === gate.id"
+                  [class.border-indigo-600]="selectedGateId() === gate.id"
+                  [class.text-indigo-600]="selectedGateId() === gate.id"
+                  [class.text-slate-600]="selectedGateId() !== gate.id"
+                  class="px-4 py-3 font-semibold text-sm hover:text-indigo-600 transition"
+                >
+                  {{ gate.name }} ({{ gate.name_ar }})
+                </button>
+              </div>
+            </div>
           <div *ngIf="activeTab() === 'qr'">
             <div class="max-w-md mx-auto text-center">
               <!-- QR Code Container with clickable interaction -->
@@ -148,14 +148,14 @@ interface Gate {
           <!-- PIN Management Tab -->
           <div *ngIf="activeTab() === 'pins'" class="max-w-full">
             <div class="mb-4">
-              <h3 class="text-lg font-semibold text-slate-800 mb-2">PIN Codes for {{ selectedGate()?.name }}</h3>
-              <p class="text-sm text-slate-600">View and manage visitor PIN codes that grant temporary access to this gate.</p>
+              <h3 class="text-lg font-semibold text-slate-800 mb-2">PIN Codes for All Gates</h3>
+              <p class="text-sm text-slate-600">View and manage all visitor PIN codes that grant temporary access to any gate.</p>
             </div>
 
             <!-- PIN List - Mobile Card View, Desktop Table -->
             @if (visitorInvitations().length === 0) {
               <div class="px-4 py-8 text-center text-slate-500 text-sm bg-slate-50 rounded-lg border border-slate-200">
-                No visitor invitations for this gate
+                No visitor invitations
               </div>
             } @else {
               <!-- Desktop: Table View -->
@@ -166,6 +166,7 @@ interface Gate {
                       <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">PIN Code</th>
                       <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Visitor Name</th>
                       <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Apartment</th>
+                      <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Gate</th>
                       <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Valid From</th>
                       <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Valid Until</th>
                       <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Uses</th>
@@ -178,6 +179,7 @@ interface Gate {
                         <td class="px-4 py-3 font-mono font-semibold text-slate-800">{{ invitation.pin_code }}</td>
                         <td class="px-4 py-3 text-slate-700">{{ invitation.visitor_name }}</td>
                         <td class="px-4 py-3 text-slate-700">{{ invitation.apartment_number }}</td>
+                        <td class="px-4 py-3 text-slate-700">{{ invitation.gate_id === '613bc93a-4c52-43fe-84d1-86f90bccf2a9' ? 'Front Gate' : 'Back Gate' }}</td>
                         <td class="px-4 py-3 text-slate-700">{{ invitation.date_from | date: 'short' }}</td>
                         <td class="px-4 py-3 text-slate-700">{{ invitation.date_to | date: 'short' }}</td>
                         <td class="px-4 py-3 text-slate-700">{{ invitation.entries_used }} / {{ invitation.max_entries }}</td>
@@ -215,16 +217,20 @@ interface Gate {
                         <p class="text-slate-700">{{ invitation.apartment_number }}</p>
                       </div>
                       <div>
+                        <p class="text-xs text-slate-500">Gate</p>
+                        <p class="text-slate-700">{{ invitation.gate_id === '613bc93a-4c52-43fe-84d1-86f90bccf2a9' ? 'Front Gate' : 'Back Gate' }}</p>
+                      </div>
+                      <div>
+                        <p class="text-xs text-slate-500">Uses</p>
+                        <p class="text-slate-700">{{ invitation.entries_used }} / {{ invitation.max_entries }}</p>
+                      </div>
+                      <div>
                         <p class="text-xs text-slate-500">Valid From</p>
                         <p class="text-slate-700">{{ invitation.date_from | date: 'short' }}</p>
                       </div>
                       <div>
                         <p class="text-xs text-slate-500">Valid Until</p>
                         <p class="text-slate-700">{{ invitation.date_to | date: 'short' }}</p>
-                      </div>
-                      <div>
-                        <p class="text-xs text-slate-500">Uses</p>
-                        <p class="text-slate-700">{{ invitation.entries_used }} / {{ invitation.max_entries }}</p>
                       </div>
                     </div>
                   </div>
@@ -238,8 +244,8 @@ interface Gate {
           <!-- Audit Log Tab -->
           <div *ngIf="activeTab() === 'audit'">
             <div class="mb-4">
-              <h3 class="text-lg font-semibold text-slate-800 mb-2">Access Log for {{ selectedGate()?.name }}</h3>
-              <p class="text-sm text-slate-600">View all gate access attempts and manual opens.</p>
+              <h3 class="text-lg font-semibold text-slate-800 mb-2">Access Log for All Gates</h3>
+              <p class="text-sm text-slate-600">View all gate access attempts and manual opens from both gates.</p>
             </div>
 
             @if (auditLogs().length === 0) {
@@ -253,6 +259,7 @@ interface Gate {
                   <thead class="bg-slate-50 border-b border-slate-200 sticky top-0">
                     <tr>
                       <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Timestamp</th>
+                      <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Gate</th>
                       <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Source</th>
                       <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">PIN / Method</th>
                       <th class="text-left px-4 py-3 text-xs text-slate-600 font-semibold">Visitor / Apartment</th>
@@ -263,6 +270,7 @@ interface Gate {
                     @for (log of auditLogs(); track log.id) {
                       <tr class="border-b border-slate-100 hover:bg-slate-50">
                         <td class="px-4 py-3 text-slate-700 whitespace-nowrap">{{ log.accessed_at | date: 'short' }}</td>
+                        <td class="px-4 py-3 text-slate-700">{{ log.gate_id === '613bc93a-4c52-43fe-84d1-86f90bccf2a9' ? 'Front Gate' : 'Back Gate' }}</td>
                         <td class="px-4 py-3">
                           <span *ngIf="log.pin_code" class="px-2 py-1 rounded text-xs font-medium bg-blue-100 text-blue-700">PIN Access</span>
                           <span *ngIf="!log.pin_code && log.success" class="px-2 py-1 rounded text-xs font-medium bg-purple-100 text-purple-700">Manual Open</span>
@@ -294,6 +302,10 @@ interface Gate {
                     </div>
                     <div class="grid grid-cols-2 gap-2 text-sm">
                       <div>
+                        <p class="text-xs text-slate-500">Gate</p>
+                        <p class="text-slate-700">{{ log.gate_id === '613bc93a-4c52-43fe-84d1-86f90bccf2a9' ? 'Front Gate' : 'Back Gate' }}</p>
+                      </div>
+                      <div>
                         <p class="text-xs text-slate-500">Source</p>
                         <div>
                           <span *ngIf="log.pin_code" class="px-2 py-1 rounded text-xs font-medium bg-blue-100 text-blue-700">PIN</span>
@@ -304,8 +316,8 @@ interface Gate {
                         <p class="text-xs text-slate-500">PIN / Method</p>
                         <p class="font-mono text-slate-800">{{ log.pin_code || (log.success ? 'Admin' : '-') }}</p>
                       </div>
-                      <div class="col-span-2">
-                        <p class="text-xs text-slate-500">Visitor / Apartment</p>
+                      <div>
+                        <p class="text-xs text-slate-500">Visitor / Apt</p>
                         <p class="text-slate-700">{{ log.visitor_name || log.apartment_number || 'Unknown' }}</p>
                       </div>
                       @if (!log.success) {
@@ -367,18 +379,20 @@ export class GateQrManagementComponent implements OnInit, OnDestroy {
   });
 
   constructor() {
-    // Watch for gate or tab changes to regenerate QR code and load data
+    // Watch for tab changes to load appropriate data
     effect(() => {
-      const gateId = this.selectedGateId();
       const tab = this.activeTab();
+      const gateId = this.selectedGateId();
       
-      if (gateId && tab === 'qr') {
+      if (tab === 'qr' && gateId) {
         // Generate QR code immediately after tab change/detection
         this.generateQRCodes();
-      } else if (gateId && tab === 'pins') {
-        this.loadVisitorInvitations(gateId);
-      } else if (gateId && tab === 'audit') {
-        this.loadAuditLogs(gateId);
+      } else if (tab === 'pins') {
+        // Load all visitor invitations for all gates
+        this.loadVisitorInvitations();
+      } else if (tab === 'audit') {
+        // Load all audit logs for all gates
+        this.loadAuditLogs();
       }
     });
   }
@@ -429,20 +443,27 @@ export class GateQrManagementComponent implements OnInit, OnDestroy {
     }
   }
 
-  private async loadVisitorInvitations(gateId: string) {
+  private async loadVisitorInvitations() {
     try {
       const invitations = await this.supabaseService.getVisitorInvitations();
-      this.visitorInvitations.set(invitations.filter(inv => inv.gate_id === gateId));
+      // Show all invitations for all gates (not filtered)
+      this.visitorInvitations.set(invitations);
     } catch (err: any) {
       console.error('Failed to load visitor invitations:', err);
       this.error.set('Failed to load visitor invitations');
     }
   }
 
-  private async loadAuditLogs(gateId: string) {
+  private async loadAuditLogs() {
     try {
-      const logs = await this.supabaseService.getGateAccessLogs(gateId);
-      this.auditLogs.set(logs);
+      // Load logs from all gates
+      const frontGateLogs = await this.supabaseService.getGateAccessLogs('613bc93a-4c52-43fe-84d1-86f90bccf2a9');
+      const backGateLogs = await this.supabaseService.getGateAccessLogs('018d7e29-4402-4ded-86f5-b5ca2a5052cf');
+      // Combine and sort by date descending
+      const combinedLogs = [...frontGateLogs, ...backGateLogs].sort((a, b) => 
+        new Date(b.accessed_at || '').getTime() - new Date(a.accessed_at || '').getTime()
+      );
+      this.auditLogs.set(combinedLogs);
     } catch (err: any) {
       console.error('Failed to load audit logs:', err);
       this.error.set('Failed to load audit logs');
