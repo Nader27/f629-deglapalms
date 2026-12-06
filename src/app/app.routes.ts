@@ -30,6 +30,14 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/admin-dashboard/manage-residents.component').then(m => m.ManageResidentsComponent)
       },
       {
+        path: 'visitors',
+        loadComponent: () => import('./pages/admin-dashboard/manage-visitors.component').then(m => m.AdminVisitorsComponent)
+      },
+      {
+        path: 'gate-qr',
+        loadComponent: () => import('./pages/admin-dashboard/gate-qr-management.component').then(m => m.GateQrManagementComponent)
+      },
+      {
         path: 'finance',
         loadComponent: () => import('./pages/admin-dashboard/manage-finance.component').then(m => m.ManageFinanceComponent)
       },
