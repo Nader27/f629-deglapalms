@@ -478,16 +478,22 @@ export class GateAccessComponent implements OnInit, OnDestroy {
     this.router.navigate(['/']);
   }
 
+  /** The API reports RATE_LIMITED; the UI components use RATE_LIMIT. */
+  private normalizeErrorCode(code?: string): string | undefined {
+    return code === 'RATE_LIMITED' ? 'RATE_LIMIT' : code;
+  }
+
   private handleAccessError(data: any) {
     this.verifyingPin.set(false);
     this.accessStatus.set('error');
-    const code = data.errorCode || data.code;
+    const code = this.normalizeErrorCode(data.errorCode || data.code);
     this.errorCode.set(code || 'UNKNOWN_ERROR');
 
     // Map error codes to user-friendly messages
     const errorMessages: Record<string, [string, string]> = {
-      'RATE_LIMIT': ['Too Many Attempts', 'You have tried too many times. Please wait before trying again.'],
+      'RATE_LIMIT': ['Too Many Attempts', 'You have tried too many times. Please wait 15 minutes before trying again.'],
       'INVALID_PIN': ['Invalid PIN', 'The PIN you entered is not valid. Please check and try again.'],
+      'INVALID_PIN_FORMAT': ['Invalid PIN', 'The PIN must be 6 digits.'],
       'WRONG_GATE': ['Wrong Gate', 'This PIN is for a different gate.'],
       'EXPIRED': ['Invitation Expired', 'This invitation has expired. Please request a new one.'],
       'EXHAUSTED': ['Maximum Entries Used', 'The maximum number of entries has been reached.'],
@@ -495,7 +501,7 @@ export class GateAccessComponent implements OnInit, OnDestroy {
       'UNKNOWN_ERROR': ['Error', 'An unexpected error occurred. Please try again.']
     };
 
-    const [title, message] = errorMessages[code] || errorMessages['UNKNOWN_ERROR'];
+    const [title, message] = errorMessages[code ?? ''] || errorMessages['UNKNOWN_ERROR'];
     this.errorTitle.set(title);
     this.errorMessage.set(message);
   }

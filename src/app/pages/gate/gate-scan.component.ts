@@ -10,6 +10,7 @@ import { gateName as lookupGateName } from '../../models/gates';
 const ERROR_MESSAGES: Record<string, [string, string]> = {
   RATE_LIMIT: ['Too Many Attempts', 'You have tried too many times. Please wait before trying again.'],
   INVALID_PIN: ['Invalid PIN', 'This invitation is not valid.'],
+  INVALID_PIN_FORMAT: ['Invalid PIN', 'This invitation is not valid.'],
   WRONG_GATE: ['Wrong Gate', 'This invitation is for a different gate.'],
   EXPIRED: ['Invitation Expired', 'This invitation has expired. Please request a new one.'],
   EXHAUSTED: ['Maximum Entries Used', 'The maximum number of entries has been reached.'],
@@ -103,7 +104,8 @@ export class GateScanComponent implements OnInit {
     this.router.navigate(['/']);
   }
 
-  private showError(code?: string) {
+  private showError(rawCode?: string) {
+    const code = rawCode === 'RATE_LIMITED' ? 'RATE_LIMIT' : rawCode;
     const [title, message] = ERROR_MESSAGES[code ?? ''] ?? ERROR_MESSAGES['UNKNOWN_ERROR'];
     this.errorCode.set(code ?? 'UNKNOWN_ERROR');
     this.errorTitle.set(title);
