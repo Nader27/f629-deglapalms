@@ -179,6 +179,12 @@ interface GateInfo {
               </svg>
               <h2 class="text-xl font-bold text-gray-900">{{ 'gate.awaiting_approval' | translate }}</h2>
               <p class="text-gray-600">{{ 'gate.admin_reviewing' | translate }}</p>
+              <div class="mx-auto w-48" *ngIf="requestExpiresAt() !== null">
+                <div class="text-3xl font-mono font-bold text-blue-700" dir="ltr">⏱ {{ countdownLabel() }}</div>
+                <div class="mt-2 h-2 rounded-full bg-blue-100 overflow-hidden">
+                  <div class="h-full bg-blue-600 transition-all duration-1000" [style.width.%]="countdownPercent()"></div>
+                </div>
+              </div>
               <p class="text-xs text-gray-500">{{ 'gate.page_will_update' | translate }}</p>
             </ng-container>
             <ng-container *ngIf="requestState() === 'approved'">
@@ -260,6 +266,23 @@ export class GateAccessComponent implements OnInit, OnDestroy {
 
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   requestState = signal<'pending' | 'approved' | 'declined' | 'expired' | 'error'>('pending');
+  requestExpiresAt = signal<number | null>(null);
+  private requestStartedAt = 0;
+  private now = signal(Date.now());
+  private countdownTimer: ReturnType<typeof setInterval> | null = null;
+  private secondsLeft = computed(() => {
+    const end = this.requestExpiresAt();
+    return end === null ? 0 : Math.max(0, Math.ceil((end - this.now()) / 1000));
+  });
+  countdownLabel = computed(() => {
+    const s = this.secondsLeft();
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  });
+  countdownPercent = computed(() => {
+    const end = this.requestExpiresAt();
+    const total = end === null ? 0 : end - this.requestStartedAt;
+    return total > 0 ? Math.min(100, (this.secondsLeft() * 1000 / total) * 100) : 0;
+  });
 
   supportWhatsapp = signal('');
 
@@ -381,6 +404,10 @@ export class GateAccessComponent implements OnInit, OnDestroy {
     this.requestState.set('pending');
     try {
       const request = await this.supabaseService.createGateAccessRequest(this.gateId());
+      this.requestStartedAt = new Date(request.created_at).getTime();
+      this.now.set(Date.now());
+      this.requestExpiresAt.set(new Date(request.expires_at).getTime());
+      this.countdownTimer = setInterval(() => this.now.set(Date.now()), 1000);
       this.pollTimer = setInterval(() => this.checkRequest(request.id), 3000);
     } catch (err) {
       console.error('Failed to create gate access request:', err);
@@ -414,6 +441,10 @@ export class GateAccessComponent implements OnInit, OnDestroy {
   }
 
   private stopPolling() {
+    if (this.countdownTimer) {
+      clearInterval(this.countdownTimer);
+      this.countdownTimer = null;
+    }
     if (this.pollTimer) {
       clearInterval(this.pollTimer);
       this.pollTimer = null;

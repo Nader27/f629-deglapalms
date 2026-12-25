@@ -32,6 +32,11 @@ type Section = NotificationSection;
           </div>
 
           <div class="p-6 space-y-8 max-h-[75vh] overflow-y-auto">
+            @if (canAskPermission()) {
+              <button type="button" (click)="enableNotifications()" class="w-full px-4 py-2 rounded-lg bg-indigo-50 text-indigo-700 text-sm font-semibold hover:bg-indigo-100">
+                Enable device notifications
+              </button>
+            }
             <section id="notif-section-access" class="space-y-3">
               <h3 class="text-sm font-bold uppercase tracking-wide text-slate-600">Request Access <span class="ml-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 text-xs">{{ count('access') }}</span></h3>
               @for (req of visibleAccess(); track req.id) {
@@ -39,7 +44,7 @@ type Section = NotificationSection;
                   <div>
                     <h3 class="font-bold text-slate-800">{{ gateName(req.gate_id) }} – access request</h3>
                     <p class="text-sm text-slate-600">Someone at the gate is asking to be let in.</p>
-                    <p class="text-xs text-slate-500 mt-1">{{ req.created_at | date: 'short' }} · expires in {{ minutesLeft(req) }} min</p>
+                    <p class="text-xs text-slate-500 mt-1">{{ req.created_at | date: 'short' }} · expires in {{ timeLeft(req) }}</p>
                   </div>
                   <div class="flex gap-2 self-start">
                     <button type="button" [disabled]="busy() === req.id" (click)="decideAccess(req, 'approved')" class="px-3 py-2 rounded-lg bg-green-600 text-white text-sm hover:bg-green-700 disabled:opacity-50">Approve</button>
@@ -139,7 +144,7 @@ export class AdminNotificationsBellComponent implements OnInit, OnDestroy {
     this.loadInfo();
     this.loadVisitors();
     this.loadAccess();
-    this.tick = setInterval(() => this.now.set(Date.now()), 30000);
+    this.tick = setInterval(() => this.now.set(Date.now()), 1000);
     this.notifications.subscribeToGateAccessRequests(() => this.loadAccess());
     this.notifications.subscribeToApprovalRequests(() => this.loadInfo());
     this.notifications.subscribeToVisitorInvitations(() => this.loadVisitors());
@@ -156,8 +161,18 @@ export class AdminNotificationsBellComponent implements OnInit, OnDestroy {
     return id === 'access' ? this.visibleAccess().length : id === 'visitors' ? this.visibleVisitors().length : this.visibleInfo().length;
   }
 
-  minutesLeft(req: GateAccessRequest): number {
-    return Math.max(0, Math.ceil((new Date(req.expires_at).getTime() - this.now()) / 60000));
+  timeLeft(req: GateAccessRequest): string {
+    const seconds = Math.max(0, Math.ceil((new Date(req.expires_at).getTime() - this.now()) / 1000));
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  }
+
+  permissionState = signal(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
+  canAskPermission = computed(() => this.permissionState() === 'default');
+
+  // Must run from a tap: mobile browsers ignore permission prompts that are not user-initiated.
+  async enableNotifications() {
+    await this.notifications.requestNotificationPermission();
+    this.permissionState.set(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
   }
 
   private async loadAccess() {

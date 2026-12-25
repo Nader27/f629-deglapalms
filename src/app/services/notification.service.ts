@@ -20,10 +20,10 @@ export class NotificationService {
    * Request permission to show browser notifications.
    */
   async requestNotificationPermission(): Promise<boolean> {
-    if (!('Notification' in window)) {
-      console.warn('[NotificationService] Browser does not support notifications');
+    if (typeof window === 'undefined' || !('Notification' in window)) {
       return false;
     }
+    void this.registerWorker();
 
     if (Notification.permission === 'granted') {
       return true;
@@ -38,6 +38,32 @@ export class NotificationService {
     return false;
   }
 
+  private workerRegistration: Promise<ServiceWorkerRegistration | null> | null = null;
+
+  /** Android Chrome only shows notifications through a service worker; also routes clicks back to the app. */
+  private registerWorker(): Promise<ServiceWorkerRegistration | null> {
+    if (!this.workerRegistration) {
+      this.workerRegistration =
+        'serviceWorker' in navigator
+          ? navigator.serviceWorker
+              .register('/notification-sw.js')
+              .then(() => {
+                navigator.serviceWorker.addEventListener('message', (event) => {
+                  if (event.data?.type === 'notification-click' && event.data.section) {
+                    this.openSection.set({ section: event.data.section, at: Date.now() });
+                  }
+                });
+                return navigator.serviceWorker.ready;
+              })
+              .catch((error) => {
+                console.error('[NotificationService] Service worker registration failed:', error);
+                return null;
+              })
+          : Promise.resolve(null);
+    }
+    return this.workerRegistration;
+  }
+
   /** Section of the admin notifications dialog to open (set when a browser notification is clicked). */
   openSection = signal<{ section: NotificationSection; at: number } | null>(null);
 
@@ -45,34 +71,33 @@ export class NotificationService {
    * Show a browser notification. `section` makes a click open that section of the admin dialog.
    */
   notify(title: string, options?: NotificationOptions & { section?: NotificationSection }): void {
-    if (!('Notification' in window)) {
-      console.warn('[NotificationService] Browser does not support notifications');
+    if (typeof window === 'undefined' || !('Notification' in window) || Notification.permission !== 'granted') {
       return;
     }
 
-    if (Notification.permission !== 'granted') {
-      console.warn('[NotificationService] Notification permission not granted. Current permission:', Notification.permission);
-      return;
-    }
+    const { section, ...notificationOptions } = options ?? {};
+    const finalOptions: NotificationOptions = {
+      tag: 'building-app-notification',
+      ...notificationOptions,
+      data: { section },
+    };
 
-    try {
-      const { section, ...notificationOptions } = options ?? {};
-      const notification = new Notification(title, {
-        icon: '/building-icon.png',
-        badge: '/building-badge.png',
-        tag: 'building-app-notification',
-        ...notificationOptions,
-      });
-      
-      // Handle notification events
-      notification.onclick = () => {
-        window.focus();
-        if (section) this.openSection.set({ section, at: Date.now() });
-        notification.close();
-      };
-    } catch (error) {
-      console.error('[NotificationService] Failed to show notification:', error);
-    }
+    void this.registerWorker().then((registration) => {
+      try {
+        if (registration) {
+          void registration.showNotification(title, finalOptions);
+          return;
+        }
+        const notification = new Notification(title, finalOptions);
+        notification.onclick = () => {
+          window.focus();
+          if (section) this.openSection.set({ section, at: Date.now() });
+          notification.close();
+        };
+      } catch (error) {
+        console.error('[NotificationService] Failed to show notification:', error);
+      }
+    });
   }
 
   /**

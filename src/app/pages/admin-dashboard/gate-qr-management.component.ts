@@ -22,7 +22,7 @@ type GateTab = 'qr' | 'pins' | 'audit' | 'cards' | 'settings';
         </header>
 
         <div class="mb-6">
-          <div class="flex gap-2 border-b border-slate-200 bg-white rounded-t-lg">
+          <div class="flex flex-wrap gap-x-1 border-b border-slate-200 bg-white rounded-t-lg">
             @for (tab of tabs; track tab.id) {
               <button
                 (click)="activeTab.set(tab.id)"
@@ -30,7 +30,7 @@ type GateTab = 'qr' | 'pins' | 'audit' | 'cards' | 'settings';
                 [class.border-indigo-600]="activeTab() === tab.id"
                 [class.text-indigo-600]="activeTab() === tab.id"
                 [class.text-slate-600]="activeTab() !== tab.id"
-                class="px-4 py-3 font-semibold text-sm hover:text-indigo-600 transition"
+                class="px-3 sm:px-4 py-3 font-semibold text-sm hover:text-indigo-600 transition whitespace-nowrap"
               >
                 {{ tab.label }}
               </button>
