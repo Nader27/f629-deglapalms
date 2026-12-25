@@ -24,7 +24,7 @@ export function invitationMessage(inv: VisitorInvitation, baseUrl: string): stri
     ``,
     `━━━━━━━━━━━━`,
     ``,
-    `🏢 *ديجلا بالمز F629*`,
+    `🏢 *دجلة بالمز F629*`,
     `🔑 *دعوة دخول*`,
     ``,
     `أهلاً ${inv.visitor_name} 👋`,
