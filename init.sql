@@ -263,9 +263,8 @@ CREATE POLICY "gates_public_read" ON public.gates FOR SELECT USING (true);
 CREATE POLICY "visitor_invitations_public_read" ON public.visitor_invitations
   FOR SELECT USING (status = 'approved' AND date_from <= NOW() AND NOW() <= date_to);
 
--- Residents are anonymous: they may only file a pending request (no PIN, no usage, not reviewed).
-CREATE POLICY "visitor_invitations_public_insert" ON public.visitor_invitations
-  FOR INSERT WITH CHECK (status = 'pending' AND pin_code IS NULL AND entries_used = 0 AND reviewed_by IS NULL AND reviewed_at IS NULL);
+-- Residents are anonymous, but they file pending requests through the server (/api/visitor-invitations), which checks
+-- a Turnstile token and inserts with the service role; there is deliberately no public INSERT policy.
 
 CREATE POLICY "visitor_invitations_admin_all" ON public.visitor_invitations
   FOR ALL USING (auth.role() = 'authenticated') WITH CHECK (auth.role() = 'authenticated');
@@ -275,9 +274,8 @@ CREATE POLICY "gate_access_logs_authenticated_read" ON public.gate_access_logs
 CREATE POLICY "gate_access_logs_authenticated_insert" ON public.gate_access_logs
   FOR INSERT WITH CHECK (auth.role() = 'authenticated');
 
--- Visitors are anonymous: they may create a pending request and read its status by id; only the admin decides.
-CREATE POLICY "gate_access_requests_public_insert" ON public.gate_access_requests
-  FOR INSERT WITH CHECK (status = 'pending');
+-- Visitors are anonymous: they read a request's status by id; requests are created by the server (/api/gate-access-requests)
+-- after a Turnstile check, so there is no public INSERT policy. Only the admin decides.
 CREATE POLICY "gate_access_requests_public_read" ON public.gate_access_requests
   FOR SELECT USING (true);
 CREATE POLICY "gate_access_requests_admin_update" ON public.gate_access_requests

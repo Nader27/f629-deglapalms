@@ -6,7 +6,7 @@ import {
 } from '@angular/ssr/node';
 import express from 'express';
 import { join } from 'node:path';
-import { bearerToken, handleAdminOpen, handleGateAccess, handleOpenRequest, handlePushNotify, handleWebhookStatus } from './server/api-handlers';
+import { bearerToken, handleAdminOpen, handleCreateAccessRequest, handleCreateInvitation, handleGateAccess, handleOpenRequest, handlePushNotify, handleWebhookStatus } from './server/api-handlers';
 
 const browserDistFolder = join(import.meta.dirname, '../browser');
 
@@ -29,6 +29,16 @@ app.use('/api', express.json({ limit: '10kb' }));
 
 app.post('/api/gate-access', async (req, res): Promise<void> => {
   const result = await handleGateAccess(req.body, req.ip || 'unknown');
+  res.status(result.status).json(result.body);
+});
+
+app.post('/api/gate-access-requests', async (req, res): Promise<void> => {
+  const result = await handleCreateAccessRequest(req.body, req.ip || 'unknown');
+  res.status(result.status).json(result.body);
+});
+
+app.post('/api/visitor-invitations', async (req, res): Promise<void> => {
+  const result = await handleCreateInvitation(req.body, req.ip || 'unknown');
   res.status(result.status).json(result.body);
 });
 

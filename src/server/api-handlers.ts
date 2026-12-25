@@ -1,6 +1,7 @@
 import { gateAccessService } from './gate-access.service';
 import { isKnownGateId } from '../app/models/gates';
 import { isPushKind, sendPush } from './push.service';
+import { createAccessRequest, createInvitationRequest } from './public-requests.service';
 
 /** Framework-agnostic API logic shared by the Express server (src/server.ts) and the Vercel functions (api/). */
 export interface ApiResult {
@@ -70,6 +71,27 @@ export async function handlePushNotify(body: { kind?: unknown; ref?: unknown } |
     return { status: 200, body: { success: true, delivered } };
   } catch (error) {
     console.error('Error sending push notification:', error);
+    return INTERNAL_ERROR;
+  }
+}
+
+/** Public forms: a Turnstile token is verified, then the row is created with the service role. */
+export async function handleCreateAccessRequest(body: { gate_id?: unknown; token?: unknown } | undefined, ipAddress: string): Promise<ApiResult> {
+  try {
+    if (tooManyRequests('request', ipAddress, 10, 60_000)) return TOO_MANY;
+    return await createAccessRequest(body, ipAddress);
+  } catch (error) {
+    console.error('Error creating access request:', error);
+    return INTERNAL_ERROR;
+  }
+}
+
+export async function handleCreateInvitation(body: Parameters<typeof createInvitationRequest>[0], ipAddress: string): Promise<ApiResult> {
+  try {
+    if (tooManyRequests('invitation', ipAddress, 10, 60_000)) return TOO_MANY;
+    return await createInvitationRequest(body, ipAddress);
+  } catch (error) {
+    console.error('Error creating invitation request:', error);
     return INTERNAL_ERROR;
   }
 }

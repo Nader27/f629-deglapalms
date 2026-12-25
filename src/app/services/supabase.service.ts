@@ -6,6 +6,7 @@ import { AppSettings, DEFAULT_SETTINGS } from '../models/settings';
 import { PaymentCollection, isFullyPaid, normalizeCollection } from '../models/payments';
 import { Gate, VisitorInvitation, GateAccessLog, GateAccessRequest, CreateVisitorInvitationRequest, ApproveInvitationRequest, generatePin } from '../models/visitor-access';
 import { SessionService } from './session.service';
+import { TurnstileService } from './turnstile.service';
 
 const GATE_CARD_COLUMNS = 'id, card_id, apt_number, staff_role, is_blocked, created_at';
 const GATE_ACCESS_REQUEST_COLUMNS = 'id, gate_id, status, created_at, expires_at, decided_at';
@@ -33,6 +34,7 @@ export interface Transaction {
 export class SupabaseService {
     client: SupabaseClient = createClient(environment.supabaseUrl, environment.supabaseKey);
     private sessionService: SessionService | undefined;
+    private turnstile = new TurnstileService();
     private initializePromise: Promise<void> | null = null;
 
     constructor() {
@@ -323,23 +325,35 @@ export class SupabaseService {
     }
 
     async createVisitorInvitation(request: CreateVisitorInvitationRequest): Promise<VisitorInvitation> {
-        // Residents are anonymous and cannot read pending rows back, so the id is generated here
-        const row = {
-            id: crypto.randomUUID(),
+        const body = await this.postPublic('/api/visitor-invitations', {
             apartment_number: request.apartment_number,
             visitor_name: request.visitor_name,
             gate_id: request.gate_id,
             date_from: request.date_from,
             date_to: request.date_to,
             max_entries: request.max_entries,
+        });
+        return {
+            id: (body.data as { id: string }).id,
+            ...request,
             entries_used: 0,
-            status: 'pending' as const,
-            created_by: (await this.getUser())?.id ?? null,
-        };
-        const { error } = await this.client.from('visitor_invitations').insert(row);
-        if (error) throw error;
-        this.pushNotify('visitors', row.id);
-        return { ...row, pin_code: null, created_at: new Date().toISOString() } as unknown as VisitorInvitation;
+            status: 'pending',
+            pin_code: null,
+            created_at: new Date().toISOString(),
+        } as unknown as VisitorInvitation;
+    }
+
+    /** Anonymous submissions go through the server, which verifies a Turnstile token before writing. */
+    private async postPublic(url: string, payload: Record<string, unknown>): Promise<{ data?: unknown }> {
+        const token = await this.turnstile.getToken();
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...payload, token }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok || !body.success) throw new Error(body.error ?? 'Request failed');
+        return body;
     }
 
     async getVisitorInvitations(status?: string): Promise<VisitorInvitation[]> {
@@ -356,14 +370,8 @@ export class SupabaseService {
 
     // --- Gate access requests (visitor asks the admin to open the gate; valid for 30 minutes) ---
     async createGateAccessRequest(gateId: string): Promise<GateAccessRequest> {
-        const { data, error } = await this.client
-            .from('gate_access_requests')
-            .insert({ gate_id: gateId, status: 'pending' })
-            .select(GATE_ACCESS_REQUEST_COLUMNS)
-            .single();
-        if (error) throw error;
-        this.pushNotify('access', (data as GateAccessRequest).id);
-        return data as GateAccessRequest;
+        const body = await this.postPublic('/api/gate-access-requests', { gate_id: gateId });
+        return body.data as GateAccessRequest;
     }
 
     // --- Web Push: admin devices subscribe; the server pushes when a request is created ---
