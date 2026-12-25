@@ -37,9 +37,9 @@ Style/behaviour rules live in `.github/instructions/building-operations.instruct
 - `pages/admin-dashboard/manage-finance.component.ts` — income/expense log, auto-fills remaining amount.
 - `pages/admin-dashboard/manage-gate-cards.component.ts` — cards table (embedded as the Gate Cards tab of Gate Control), assign/block/staff, CSV import/export, gate keypad codes. Pure exports: `parseGateCardsCsv`, `gateCardsToCsv`, `matchesApartmentFilter`.
 
-## Schema (`init.sql` = fresh install; `migrations/*.sql` = one-off upgrades, already applied to prod up to 2026-12)
-Tables: `apartments`, `transactions`, `resident_info_approvals`, `app_settings` (single row `id = true`), `payment_collections`, `gate_cards`, `gates`, `visitor_invitations`, `gate_access_requests`, `gate_access_logs`, storage bucket `receipts`. Migrations: `001-init-gates`, `002-gate-access-features` (merged), `2026-12-…`.
-RLS: public SELECT (residents are anonymous), writes only for `authenticated` (admin). Any schema change must update `init.sql` **and** add a migration file.
+## Schema (`init.sql` = the single full schema, matches prod; no migrations folder now)
+Tables: `apartments`, `transactions`, `resident_info_approvals`, `app_settings` (single row `id = true`), `payment_collections`, `gate_cards`, `gates`, `visitor_invitations`, `gate_access_requests`, `gate_access_logs`, storage bucket `receipts`.
+RLS: public SELECT (residents are anonymous), writes only for `authenticated` (admin). Any schema change must update `init.sql` (and, for the live DB, a temporary one-off SQL file the owner runs, then folded into `init.sql`).
 
 ## Domain rules
 - **Payment collections**: max 3 slots (ids 1–3). An apartment's total income fills active collections in id order (waterfall); check N is paid when income ≥ sum of amounts 1..N. `apartments.has_paid` = fully paid across all active collections (re-synced via `syncApartmentPaymentStatus`). Colors by slot: emerald, orange, fuchsia.

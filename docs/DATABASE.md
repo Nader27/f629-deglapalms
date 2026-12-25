@@ -1,10 +1,7 @@
 # Database (Supabase)
 
-- `init.sql` – fresh install. `migrations/*.sql` – one-off upgrades, **all already applied to production**:
-  - `001-init-gates.sql`
-  - `002-gate-access-features.sql` (merged, idempotent: invitation approvals, audit log, RPCs, settings)
-  - `2026-12-blocked-cards-and-payment-collections.sql`
-- Any schema change must update `init.sql` (where applicable) **and** add a new migration file. The publishable key cannot run DDL; the owner runs SQL in the Supabase SQL editor.
+- `init.sql` is the single, complete schema for a fresh install (it matches production). Production already has everything in it.
+- For future changes: update `init.sql` and, to upgrade the live DB, add a new idempotent `migrations/YYYY-MM-<name>.sql` (create the folder again) that the owner runs once in the Supabase SQL editor; fold it into `init.sql` and delete it afterwards. The publishable key cannot run DDL.
 
 ## Tables
 
