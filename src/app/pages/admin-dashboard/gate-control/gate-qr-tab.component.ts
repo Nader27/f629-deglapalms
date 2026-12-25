@@ -122,7 +122,8 @@ export class GateQrTabComponent implements OnDestroy {
     container.innerHTML = '';
     const gate = this.gates.find(g => g.id === gateId)!;
     try {
-      const qrcode = await import('qrcode');
+      const qrModule = await import('qrcode');
+      const qrcode = (qrModule as unknown as { default?: typeof qrModule }).default ?? qrModule;
       const canvas = await qrcode.toCanvas(gateQrUrl(gateId), {
         width: 200,
         margin: 2,
