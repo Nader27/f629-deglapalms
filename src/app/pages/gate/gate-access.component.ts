@@ -404,10 +404,12 @@ export class GateAccessComponent implements OnInit, OnDestroy {
         this.stopPolling();
         const response = await fetch(`/api/gate-access-requests/${id}/open`, { method: 'POST' });
         const data = await response.json().catch(() => ({}));
+        if (!response.ok) console.error('Gate open failed for approved request:', response.status, data);
         this.requestState.set(response.ok ? 'approved' : data.errorCode === 'EXPIRED' ? 'expired' : 'error');
       }
     } catch (err) {
       console.error('Failed to check gate access request:', err);
+      if (this.requestState() === 'pending' && !this.pollTimer) this.requestState.set('error');
     }
   }
 

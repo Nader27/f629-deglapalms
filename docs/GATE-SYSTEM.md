@@ -10,7 +10,9 @@
 
 Errors (`INVALID_PIN`, `EXPIRED`, `MAX_ENTRIES_EXCEEDED`, `WRONG_GATE`, `DEVICE_ERROR`, …) are returned as `errorCode`; the UI shows "Access Denied" with the reason.
 
-## API (`src/server.ts`)
+## API (`src/server.ts` locally, `api/` on Vercel)
+
+Vercel serves the Angular app as static files, so the Express server does not run there. The same four endpoints are implemented once in `src/server/api-handlers.ts` and exposed by both Express (`src/server.ts`, used by `ng serve`/SSR) and Vercel functions in `api/` (`gate-access.ts`, `gate-access-requests/[id]/open.ts`, `admin/gate-webhooks.ts`, `admin/gates/[gateId]/open.ts`, helpers in `api/_http.ts`). Add new endpoints in both places.
 
 | Method | Path | Purpose |
 | --- | --- | --- |

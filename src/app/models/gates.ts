@@ -1,4 +1,4 @@
-/** The building's two gates. IDs match the rows seeded in migrations/001-init-gates.sql. */
+/** The building's two gates. IDs match the rows seeded in init.sql. */
 export interface GateDef {
   id: string;
   name: string;
