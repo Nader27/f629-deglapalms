@@ -17,6 +17,7 @@ import {
   generateBuildingLayout,
 } from '../../models/building';
 import { AppSettings, DEFAULT_SETTINGS } from '../../models/settings';
+import { gateIdForApartment } from '../../models/gates';
 import { PaymentCollection, collectionColor, collectionName, collectionStatuses } from '../../models/payments';
 
 type DurationUnit = 'minutes' | 'hours' | 'days';
@@ -297,19 +298,6 @@ export class ResidentComponent implements OnInit {
     max_entries: 1,
   };
 
-  /**
-   * Determine gate based on apartment number.
-   * Apartments 007, 008, 009, 010, 107, 108, 109, 110, 207, 208, 209, 210, 307, 308, 309, 310 → Front Gate
-   * All others → Back Gate
-   */
-  private getGateForApartment(aptNumber: string): string {
-    const num = parseInt(aptNumber, 10);
-    const lastDigits = num % 100;
-    if ([7, 8, 9, 10].includes(lastDigits)) {
-      return '613bc93a-4c52-43fe-84d1-86f90bccf2a9'; // Front Gate
-    }
-    return '018d7e29-4402-4ded-86f5-b5ca2a5052cf'; // Back Gate
-  }
   /** Local "YYYY-MM-DDTHH:mm" string, as used by datetime-local inputs. */
   private toLocalInput(d: Date): string {
     const p = (n: number) => String(n).padStart(2, '0');
@@ -503,20 +491,6 @@ export class ResidentComponent implements OnInit {
     this.showVisitorRequest.set(false);
   }
 
-  /**
-   * Determine gate ID based on apartment number.
-   * Apartments X07, X08, X09, X10 → Front Gate
-   * All others → Back Gate
-   * This is called from backend, but frontend can use same logic.
-   */
-  private getGateIdForApartment(aptNumber: number): string {
-    const lastDigits = aptNumber % 100;
-    if ([7, 8, 9, 10].includes(lastDigits)) {
-      return '613bc93a-4c52-43fe-84d1-86f90bccf2a9'; // Front Gate
-    }
-    return '018d7e29-4402-4ded-86f5-b5ca2a5052cf'; // Back Gate
-  }
-
   async submitVisitorRequest() {
     this.visitorRequestSaving.set(true);
     this.visitorRequestMessage.set('');
@@ -554,7 +528,7 @@ export class ResidentComponent implements OnInit {
       this.residentSessionActive.set(true);
 
       // Determine gate based on apartment number (backend should validate this too)
-      const gateId = this.getGateIdForApartment(aptNumber);
+      const gateId = gateIdForApartment(aptNumber);
 
       await this.supabase.createVisitorInvitation({
         apartment_number: aptNumber,

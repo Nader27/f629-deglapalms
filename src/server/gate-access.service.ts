@@ -6,6 +6,7 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { environment } from '../environments/environment';
+import { GATES } from '../app/models/gates';
 
 export interface GateAccessRequest {
   gate_id: string;
@@ -24,6 +25,38 @@ export interface GateAccessResponse {
   error?: string;
 }
 
+interface PinInvitation {
+  id: string;
+  apartment_number: number;
+  visitor_name: string;
+  gate_id: string;
+  pin_code: string;
+  date_from: string;
+  date_to: string;
+  max_entries: number;
+  entries_used: number;
+}
+
+interface GateAccessLogEntry {
+  gate_id: string;
+  success: boolean;
+  access_type?: 'pin' | 'request' | 'admin' | null;
+  source_id?: string | null;
+  apartment_number?: number | null;
+  visitor_name?: string | null;
+  pin_code?: string | null;
+  error_code?: string | null;
+  error_message?: string | null;
+  ip_address?: string | null;
+  granted_by?: string | null;
+}
+
+/** Optional keys injected by scripts/set-env.mjs on top of the base environment. */
+const gateEnv = environment as typeof environment & {
+  gate_device_config?: Record<string, { webhook_url?: string; device_type?: string; switch_id?: number; pulse_seconds?: number }>;
+  webhook_secret?: string;
+};
+
 class GateAccessServiceBackend {
   private supabase = createClient(environment.supabaseUrl, environment.supabaseKey);
   private rateLimitStore = new Map<string, { count: number; resetTime: number }>();
@@ -40,25 +73,19 @@ class GateAccessServiceBackend {
    * Initialize gate configuration from environment
    */
   private initializeGates() {
-    const gateConfig = (environment as any).gate_device_config || {};
-    
-    // Map gate names to their webhook URLs
-    // Environment variable: GATE_DEVICE_FRONT_GATE_WEBHOOK_URL, GATE_DEVICE_BACK_GATE_WEBHOOK_URL
-    const gateIds = {
-      'front gate': '613bc93a-4c52-43fe-84d1-86f90bccf2a9',
-      'back gate': '018d7e29-4402-4ded-86f5-b5ca2a5052cf'
-    };
+    const gateConfig = gateEnv.gate_device_config || {};
 
-    Object.entries(gateIds).forEach(([gateName, gateId]) => {
-      const config = gateConfig[gateName];
-      this.gateMap.set(gateId, {
-        name: gateName.charAt(0).toUpperCase() + gateName.slice(1),
+    // gate_device_config is keyed by lowercase gate name (see scripts/set-env.mjs)
+    for (const gate of GATES) {
+      const config = gateConfig[gate.name.toLowerCase()];
+      this.gateMap.set(gate.id, {
+        name: gate.name,
         webhookUrl: config?.webhook_url,
         deviceType: String(config?.device_type ?? 'mock').toLowerCase(),
         switchId: Number(config?.switch_id ?? 0),
         pulseSeconds: Number(config?.pulse_seconds ?? 1),
       });
-    });
+    }
   }
 
   /** Verifies a Supabase access token belongs to a signed-in admin. */
@@ -92,7 +119,7 @@ class GateAccessServiceBackend {
 
   /** Webhook configuration for the admin UI. URLs are masked: webhook paths and queries often carry device tokens. */
   getWebhookStatus(): { gate_id: string; name: string; configured: boolean; url: string | null; secret_configured: boolean }[] {
-    const secret = !!(environment as any).webhook_secret;
+    const secret = !!gateEnv.webhook_secret;
     return [...this.gateMap.entries()].map(([gate_id, g]) => ({
       gate_id,
       name: g.name,
@@ -360,7 +387,7 @@ class GateAccessServiceBackend {
             gateName,
             action: 'open',
             timestamp: new Date().toISOString(),
-            secret: (environment as any).webhook_secret || null // Add HMAC secret for verification
+            secret: gateEnv.webhook_secret || null // Add HMAC secret for verification
           };
 
       // Send webhook with retry logic
@@ -379,7 +406,7 @@ class GateAccessServiceBackend {
    */
   private async sendWithRetry(
     url: string,
-    payload: any,
+    payload: Record<string, unknown>,
     maxRetries: number = 3
   ): Promise<{ success: boolean; error?: string }> {
     let lastError: string = '';
@@ -432,7 +459,7 @@ class GateAccessServiceBackend {
   /**
    * Fetch invitation by PIN from Supabase
    */
-  private async getInvitationByPin(pinCode: string): Promise<any> {
+  private async getInvitationByPin(pinCode: string): Promise<PinInvitation | null> {
     try {
       // RLS hides expired invitations from anon, so a SECURITY DEFINER lookup lets us report "expired" instead of "invalid"
       const rpc = await this.supabase.rpc('find_approved_invitation_by_pin', { p_pin: pinCode });
@@ -490,7 +517,7 @@ class GateAccessServiceBackend {
   /**
    * Log gate access attempt to Supabase
    */
-  private async logGateAccess(log: any): Promise<void> {
+  private async logGateAccess(log: GateAccessLogEntry): Promise<void> {
     try {
       const { error } = await this.supabase.rpc('log_gate_access', {
         p_gate_id: log.gate_id,

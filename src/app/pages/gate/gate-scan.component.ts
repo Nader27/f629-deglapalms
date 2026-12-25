@@ -5,10 +5,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { AccessStatusComponent, AccessStatus } from '../../components/access-status.component';
 import { QrScannerComponent } from '../../components/qr-scanner.component';
 
-const GATE_NAMES: Record<string, string> = {
-  '613bc93a-4c52-43fe-84d1-86f90bccf2a9': 'Front Gate',
-  '018d7e29-4402-4ded-86f5-b5ca2a5052cf': 'Back Gate',
-};
+import { gateName as lookupGateName } from '../../models/gates';
 
 const ERROR_MESSAGES: Record<string, [string, string]> = {
   RATE_LIMIT: ['Too Many Attempts', 'You have tried too many times. Please wait before trying again.'],
@@ -71,7 +68,7 @@ export class GateScanComponent implements OnInit {
   }
 
   async onScan(event: { gateId: string }) {
-    this.gateName.set(GATE_NAMES[event.gateId.toLowerCase()] ?? 'Gate');
+    this.gateName.set(lookupGateName(event.gateId.toLowerCase()));
     this.status.set('loading');
     try {
       const response = await fetch('/api/gate-access', {

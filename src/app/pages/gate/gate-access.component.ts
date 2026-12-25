@@ -5,7 +5,7 @@ import { signal, computed } from '@angular/core';
 import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 
-import { GateAccessService } from '../../services/gate-access.service';
+import { gateName } from '../../models/gates';
 import { SupabaseService } from '../../services/supabase.service';
 import { TranslationService } from '../../services/translation.service';
 import { TranslatePipe } from '../../pipes/translate.pipe';
@@ -229,7 +229,6 @@ interface GateInfo {
 export class GateAccessComponent implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
-  private gateAccessService = inject(GateAccessService);
   private supabaseService = inject(SupabaseService);
   public translationService = inject(TranslationService);
 
@@ -259,7 +258,7 @@ export class GateAccessComponent implements OnInit, OnDestroy {
   accessTimestamp = signal<Date | null>(null);
   countdownSeconds = signal(5);
 
-  private pollTimer: any = null;
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
   requestState = signal<'pending' | 'approved' | 'declined' | 'expired' | 'error'>('pending');
 
   supportWhatsapp = signal('');
@@ -315,20 +314,12 @@ export class GateAccessComponent implements OnInit, OnDestroy {
   }
 
   private async loadGateInfo() {
-    try {
-      // In a real app, fetch from /api/gates/:id
-      // For now, we'll set dummy data
-      const gate: GateInfo = {
-        id: this.gateId(),
-        name: this.gateId() === '613bc93a-4c52-43fe-84d1-86f90bccf2a9' ? 'Front Gate' : 'Back Gate',
-        qr_url: `${typeof window !== 'undefined' ? window.location.origin : ''}/gate/${this.gateId()}`
-      };
-      this.gateInfo.set(gate);
-    } catch (err: any) {
-      this.error.set(err.message || 'Failed to load gate information');
-    } finally {
-      this.isLoading.set(false);
-    }
+    this.gateInfo.set({
+      id: this.gateId(),
+      name: gateName(this.gateId()),
+      qr_url: `${typeof window !== 'undefined' ? window.location.origin : ''}/gate/${this.gateId()}`
+    });
+    this.isLoading.set(false);
   }
 
   async submitPin(pin: string) {
@@ -360,10 +351,10 @@ export class GateAccessComponent implements OnInit, OnDestroy {
       this.accessTimestamp.set(new Date());
       this.accessStatus.set('success');
       this.verifyingPin.set(false);
-    } catch (err: any) {
+    } catch (err) {
       this.handleAccessError({
         code: 'DEVICE_ERROR',
-        message: err.message || 'An error occurred'
+        message: err instanceof Error ? err.message : 'An error occurred'
       });
     }
   }

@@ -4,6 +4,7 @@ import { NotificationSection, NotificationService } from '../../services/notific
 import { SupabaseService } from '../../services/supabase.service';
 import { ResidentInfoApproval } from '../../models/building';
 import { VisitorInvitation, GateAccessRequest } from '../../models/visitor-access';
+import { gateName } from '../../models/gates';
 
 type Section = NotificationSection;
 
@@ -174,9 +175,7 @@ export class AdminNotificationsBellComponent implements OnInit, OnDestroy {
     });
   }
 
-  gateName(gateId: string): string {
-    return gateId === '613bc93a-4c52-43fe-84d1-86f90bccf2a9' ? 'Front Gate' : 'Back Gate';
-  }
+  readonly gateName = gateName;
 
   private async loadInfo() {
     try {
@@ -213,7 +212,7 @@ export class AdminNotificationsBellComponent implements OnInit, OnDestroy {
   async approveVisitor(inv: VisitorInvitation) {
     await this.run(inv.id, async () => {
       const pin = Math.random().toString().slice(2, 8);
-      await this.supabase.approveVisitorInvitation({ id: inv.id } as any, pin);
+      await this.supabase.approveVisitorInvitation({ id: inv.id }, pin);
       alert(`Visitor invitation approved!\nPIN: ${pin}\n\nShare this PIN with the resident.`);
       await this.loadVisitors();
     });

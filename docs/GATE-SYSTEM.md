@@ -1,0 +1,32 @@
+# Gate system
+
+## Flows
+
+1. **QR / gate page** – each gate has a QR pointing at `/gate/<gate-id>` (ids in `models/gates.ts`).
+2. **PIN entry** – visitor enters a 6-digit PIN; the page POSTs `/api/gate-access`.
+3. **Invitation link** – admins approve a visitor invitation and share `/scan?pin=<PIN>` (WhatsApp share in PIN Management, EN + AR message built by `gate-control/invitation-message.ts`). The scan page asks the visitor to scan the gate QR, then opens the gate.
+4. **Request access** – visitor requests entry; admins see it in the notifications bell and approve; the gate page polls and then calls `/api/gate-access-requests/:id/open`.
+5. **Admin open** – admins can open a gate directly (`/api/admin/gates/:gateId/open`).
+
+Errors (`INVALID_PIN`, `EXPIRED`, `MAX_ENTRIES_EXCEEDED`, `WRONG_GATE`, `DEVICE_ERROR`, …) are returned as `errorCode`; the UI shows "Access Denied" with the reason.
+
+## API (`src/server.ts`)
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/api/gate-access` | Validate PIN, consume an entry, trigger webhook, log |
+| POST | `/api/gate-access-requests/:id/open` | Open for an approved access request |
+| GET | `/api/admin/gate-webhooks` | Show configured webhooks (admin) |
+| POST | `/api/admin/gates/:gateId/open` | Admin open |
+
+## Devices / webhooks
+
+Configured at build time by `scripts/set-env.mjs` from the `GATE_DEVICE_CONFIG` env var (JSON keyed by lowercase gate name, e.g. `{"front gate":{"webhook_url":"https://..."}}`; a plain URL string is also accepted). `WEBHOOK_SECRET` adds an HMAC secret. Changing it needs a redeploy. The legacy `GATE_DEVICE_FRONT_GATE_WEBHOOK_URL` / `..._BACK_GATE_...` variables are still read as a fallback. Shelly devices are supported (`device_type`, `switch_id`, `pulse_seconds`).
+
+## RPCs used by the server (anon key)
+
+`consume_visitor_invitation`, `log_gate_access`, `find_approved_invitation_by_pin` (lets the server report EXPIRED rather than INVALID_PIN). Do not select newly-migrated columns in critical paths; use best-effort lookups.
+
+## Audit log
+
+Every PIN, request and admin open is written to `gate_access_logs` (who, gate, result, error, approver). The Audit Logs tab loads the latest 200 with `getAllGateAccessLogs`.

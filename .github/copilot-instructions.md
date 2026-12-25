@@ -6,7 +6,7 @@ Style/behaviour rules live in `.github/instructions/building-operations.instruct
 
 ## Commands
 - Tests: `npx ng test --watch=false` (Vitest 4 via `@angular/build:unit-test`, jsdom, globals `vi`/`describe`).
-- Build: `npm run build` (= `node scripts/set-env.mjs && ng build`). Initial-bundle budget warning (~549 kB vs 500 kB) is known/accepted: ~98% is Angular + supabase-js, app code ~12 kB.
+- Build: `npm run build` (= `node scripts/set-env.mjs && ng build`). Initial-bundle budget warning (~600 kB vs 500 kB) is known/accepted: mostly Angular + supabase-js.
 - Dev: `npm start` (runs set-env, then `ng serve`). `npm audit` was clean after the Angular 22.3 update; keep all `@angular/*` on the same version.
 
 ## Environment / secrets
@@ -15,7 +15,14 @@ Style/behaviour rules live in `.github/instructions/building-operations.instruct
 - The key is a publishable (anon) key: it cannot run DDL. Schema changes are run by the owner in the Supabase SQL editor.
 
 ## Routes (`src/app/app.routes.ts`, all lazy)
-`/` resident view · `/admin/login` · `/admin/residents|finance|gate-cards` behind `authGuard` (client-side; real authorization is RLS).
+`/` resident view · `/gate/:id` gate page (SSR) · `/scan?pin=` invitation link · `/admin/login` · `/admin/residents|finance|gate-qr` behind `authGuard` (client-side; real authorization is RLS). Gate Control (`gate-qr`) has tabs QR/PINs/Audit/Settings/Gate Cards.
+
+## Detailed docs
+`docs/ARCHITECTURE.md`, `docs/GATE-SYSTEM.md` (flows, `/api/*`, webhooks, RPCs), `docs/DATABASE.md`, `docs/DEVELOPMENT.md`. Keep them updated with any structural change.
+- `models/gates.ts` — single source of truth for gate ids/names and `gateIdForApartment` (shared with `server.ts`; no Angular imports).
+- `pages/admin-dashboard/gate-control/` — one lazy component per Gate Control tab + `gate-utils.ts`, `invitation-message.ts`.
+- `src/server.ts` + `src/server/gate-access.service.ts` — Express gate API; anon key, so admin-table writes use SECURITY DEFINER RPCs.
+- Env also includes `gate_device_config` and `webhook_secret` (from `GATE_DEVICE_CONFIG`, `WEBHOOK_SECRET`).
 
 ## Files (src/app)
 - `models/building.ts` — Apartment, GateCard, StaffRole, `generateBuildingLayout()` (returns **67** apartments, not 66), card/apartment normalizers (card id = 10 digits zero-padded, apt = 3 digits), gate-card holder helpers (`parseGateCardHolder`, `gateCardHolderValue` → `'101'` or `'staff:security'`, `gateCardHolderLabel`).
@@ -28,10 +35,10 @@ Style/behaviour rules live in `.github/instructions/building-operations.instruct
 - `pages/resident-view/resident.component.ts` — public page: fee summary, one progress bar per active collection, apartment modal, own gate cards.
 - `pages/admin-dashboard/manage-residents.component.ts` — apartments, approvals, settings, payment collections editor, add-payment modal.
 - `pages/admin-dashboard/manage-finance.component.ts` — income/expense log, auto-fills remaining amount.
-- `pages/admin-dashboard/manage-gate-cards.component.ts` — cards table, assign/block/staff, CSV import/export, gate keypad codes. Pure exports: `parseGateCardsCsv`, `gateCardsToCsv`, `matchesApartmentFilter`.
+- `pages/admin-dashboard/manage-gate-cards.component.ts` — cards table (embedded as the Gate Cards tab of Gate Control), assign/block/staff, CSV import/export, gate keypad codes. Pure exports: `parseGateCardsCsv`, `gateCardsToCsv`, `matchesApartmentFilter`.
 
 ## Schema (`init.sql` = fresh install; `migrations/*.sql` = one-off upgrades, already applied to prod up to 2026-12)
-Tables: `apartments`, `transactions`, `resident_info_approvals`, `app_settings` (single row `id = true`), `payment_collections`, `gate_cards`, storage bucket `receipts`.
+Tables: `apartments`, `transactions`, `resident_info_approvals`, `app_settings` (single row `id = true`), `payment_collections`, `gate_cards`, `gates`, `visitor_invitations`, `gate_access_requests`, `gate_access_logs`, storage bucket `receipts`. Migrations: `001-init-gates`, `002-gate-access-features` (merged), `2026-12-…`.
 RLS: public SELECT (residents are anonymous), writes only for `authenticated` (admin). Any schema change must update `init.sql` **and** add a migration file.
 
 ## Domain rules

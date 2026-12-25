@@ -7,15 +7,12 @@ import {
 import express from 'express';
 import { join } from 'node:path';
 import { gateAccessService } from './server/gate-access.service';
+import { isKnownGateId } from './app/models/gates';
 
 const browserDistFolder = join(import.meta.dirname, '../browser');
 
 const app = express();
 const angularApp = new AngularNodeAppEngine();
-
-// Gate IDs - these match the database seeded values
-const FRONT_GATE_ID = '613bc93a-4c52-43fe-84d1-86f90bccf2a9';
-const BACK_GATE_ID = '018d7e29-4402-4ded-86f5-b5ca2a5052cf';
 
 /**
  * API Endpoints for Visitor Access Control System
@@ -49,7 +46,7 @@ app.post('/api/gate-access', async (req, res): Promise<void> => {
     }
 
     // Validate gate ID format
-    if (gate_id !== FRONT_GATE_ID && gate_id !== BACK_GATE_ID) {
+    if (!isKnownGateId(gate_id)) {
       res.status(400).json({
         success: false,
         error: 'Invalid gate ID'
@@ -144,76 +141,6 @@ app.post('/api/admin/gates/:gateId/open', async (req, res): Promise<void> => {
   } catch (error) {
     console.error('Error opening gate:', error);
     res.status(500).json({ success: false, error: 'Internal server error' });
-  }
-});
-
-/**
- * GET /api/gates
- * List all gates with QR code URLs
- */
-app.get('/api/gates', async (req, res) => {
-  try {
-    // In real implementation: const gates = await supabase.getGates();
-    res.json({
-      success: true,
-      data: [
-        {
-          id: FRONT_GATE_ID,
-          name: 'Front Gate',
-          qr_url: `/gate?id=${FRONT_GATE_ID}`,
-          created_at: new Date().toISOString()
-        },
-        {
-          id: BACK_GATE_ID,
-          name: 'Back Gate',
-          qr_url: `/gate?id=${BACK_GATE_ID}`,
-          created_at: new Date().toISOString()
-        }
-      ]
-    });
-  } catch (error) {
-    console.error('Error fetching gates:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Internal server error'
-    });
-  }
-});
-
-/**
- * GET /api/gates/:id
- * Get a specific gate with QR code URL
- */
-app.get('/api/gates/:id', async (req, res): Promise<void> => {
-  try {
-    const { id } = req.params;
-
-    // Validate gate ID
-    if (id !== FRONT_GATE_ID && id !== BACK_GATE_ID) {
-      res.status(404).json({
-        success: false,
-        error: 'Gate not found'
-      });
-      return;
-    }
-
-    const gateName = id === FRONT_GATE_ID ? 'Front Gate' : 'Back Gate';
-
-    res.json({
-      success: true,
-      data: {
-        id,
-        name: gateName,
-        qr_url: `/gate?id=${id}`,
-        created_at: new Date().toISOString()
-      }
-    });
-  } catch (error) {
-    console.error('Error fetching gate:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Internal server error'
-    });
   }
 });
 

@@ -1,6 +1,6 @@
 import { Component, EventEmitter, Input, Output, ViewChild, ElementRef, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import jsQR from 'jsqr';
+type JsQr = typeof import('jsqr').default;
 
 @Component({
   selector: 'app-qr-scanner',
@@ -86,6 +86,7 @@ export class QrScannerComponent implements OnInit, OnDestroy {
 
   private animationFrameId: number | null = null;
   private stream: MediaStream | null = null;
+  private decode: JsQr | null = null;
 
   async ngOnInit() {
     await this.startCamera();
@@ -121,16 +122,17 @@ export class QrScannerComponent implements OnInit, OnDestroy {
       this.cameraActive = true;
       this.status = 'Camera ready - scanning for QR code...';
       this.scanQrCode();
-    } catch (err: any) {
+    } catch (err) {
+      const e = err as DOMException;
       this.cameraActive = false;
-      this.error = `Camera error: ${err.message}`;
+      this.error = `Camera error: ${e.message}`;
       this.status = '';
 
-      if (err.name === 'NotAllowedError') {
+      if (e.name === 'NotAllowedError') {
         this.error = 'Camera permission denied. Please allow access to continue.';
-      } else if (err.name === 'NotFoundError') {
+      } else if (e.name === 'NotFoundError') {
         this.error = 'No camera found. Please check your device.';
-      } else if (err.name === 'NotSupportedError') {
+      } else if (e.name === 'NotSupportedError') {
         this.error = 'Camera not supported in this browser.';
       }
     }
@@ -152,6 +154,13 @@ export class QrScannerComponent implements OnInit, OnDestroy {
 
   private scanQrCode() {
     if (!this.cameraActive) return;
+    if (!this.decode) {
+      import('jsqr').then(m => {
+        this.decode = m.default;
+        this.scanQrCode();
+      });
+      return;
+    }
 
     const video = this.videoElement.nativeElement;
     const canvas = this.canvasElement.nativeElement;
@@ -173,7 +182,7 @@ export class QrScannerComponent implements OnInit, OnDestroy {
     const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
 
     // Scan for QR code
-    const code = jsQR(imageData.data, imageData.width, imageData.height);
+    const code = this.decode(imageData.data, imageData.width, imageData.height);
 
     if (code) {
       // Extract gate ID from QR code URL

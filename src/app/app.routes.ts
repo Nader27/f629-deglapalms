@@ -52,17 +52,5 @@ export const routes: Routes = [
     ]
   },
 
-  // Protected Resident Portal
-  {
-    path: 'resident',
-    canActivate: [authGuard],
-    children: [
-      {
-        path: 'visitors',
-        loadComponent: () => import('./pages/resident-view/resident-visitors.component').then(m => m.ResidentVisitorsComponent)
-      },
-      { path: '', redirectTo: 'visitors', pathMatch: 'full' }
-    ]
-  },
   { path: '**', redirectTo: '' }
 ];

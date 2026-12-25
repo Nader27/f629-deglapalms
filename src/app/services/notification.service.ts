@@ -2,6 +2,8 @@ import { Injectable, inject, signal } from '@angular/core';
 import { SupabaseService } from './supabase.service';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { ResidentInfoApproval } from '../models/building';
+import { gateName as gateLabel } from '../models/gates';
+import { VisitorInvitation } from '../models/visitor-access';
 
 export type NotificationSection = 'access' | 'visitors' | 'residents';
 
@@ -164,10 +166,9 @@ export class NotificationService {
           'postgres_changes',
           { event: 'INSERT', schema: 'public', table: 'visitor_invitations' },
           (payload) => {
-            const invitation = payload.new as any;
-            const gateName = invitation.gate_id === '613bc93a-4c52-43fe-84d1-86f90bccf2a9' ? 'Front Gate' : 'Back Gate';
+            const invitation = payload.new as VisitorInvitation;
             this.notify('New Visitor Invitation Request', {
-              body: `Apartment ${invitation.apartment_number}: ${invitation.visitor_name} requests access to ${gateName}`,
+              body: `Apartment ${invitation.apartment_number}: ${invitation.visitor_name} requests access to ${gateLabel(invitation.gate_id)}`,
               tag: 'visitor-invitation-request',
               section: 'visitors',
               requireInteraction: true,
@@ -201,7 +202,7 @@ export class NotificationService {
           { event: 'INSERT', schema: 'public', table: 'gate_access_requests' },
           (payload) => {
             const request = payload.new as { gate_id: string };
-            const gateName = request.gate_id === '613bc93a-4c52-43fe-84d1-86f90bccf2a9' ? 'Front Gate' : 'Back Gate';
+            const gateName = gateLabel(request.gate_id);
             this.notify('Gate Access Request', {
               body: `Someone at the ${gateName} is asking to be let in.`,
               tag: 'gate-access-request',
@@ -301,7 +302,7 @@ export class NotificationService {
    * This subscription listens for UPDATE events on visitor_invitations table
    * where status changes from 'pending' to 'approved' or 'declined'.
    */
-  subscribeToResidentUpdates(apartmentNumber: string, onUpdate: (invitation: any) => void): void {
+  subscribeToResidentUpdates(apartmentNumber: string, onUpdate: (invitation: VisitorInvitation) => void): void {
     if (this.residentUpdatesChannel) {
       return;
     }
@@ -326,10 +327,10 @@ export class NotificationService {
             filter: `apartment_number=eq.${apartmentNumber}` // Only listen to this apartment's invitations
           },
           (payload) => {
-            const invitation = payload.new as any;
+            const invitation = payload.new as VisitorInvitation;
             
             // Check if status changed to approved or declined
-            const oldStatus = (payload.old as any)?.status;
+            const oldStatus = (payload.old as Partial<VisitorInvitation>)?.status;
             const newStatus = invitation.status;
             
             if (oldStatus === 'pending' && newStatus === 'approved') {

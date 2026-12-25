@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { createClient, SupabaseClient, RealtimeChannel } from '@supabase/supabase-js';
 import { environment } from '../../environments/environment';
 import { Apartment, GateCard, ResidentInfoApproval, StaffRole, normalizeApartmentNumber, normalizeGateCardId } from '../models/building';
 import { AppSettings, DEFAULT_SETTINGS } from '../models/settings';
@@ -509,11 +509,10 @@ export class SupabaseService {
         return data as GateAccessLog;
     }
 
-    async getGateAccessLogs(gateId: string, limit: number = 100): Promise<GateAccessLog[]> {
+    async getAllGateAccessLogs(limit = 200): Promise<GateAccessLog[]> {
         const { data, error } = await this.client
             .from('gate_access_logs')
             .select('id, gate_id, source_id, apartment_number, visitor_name, pin_code, accessed_at, success, error_message, error_code, ip_address, access_type, granted_by')
-            .eq('gate_id', gateId)
             .order('accessed_at', { ascending: false })
             .limit(limit);
         if (error) throw error;
@@ -677,7 +676,7 @@ export class SupabaseService {
     /**
      * Unsubscribe from a real-time channel.
      */
-    unsubscribe(channel: any) {
+    unsubscribe(channel: RealtimeChannel) {
         return this.client.removeChannel(channel);
     }
 }
