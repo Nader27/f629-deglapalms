@@ -19,6 +19,9 @@ import {
 import { AppSettings, DEFAULT_SETTINGS } from '../../models/settings';
 import { PaymentCollection, collectionColor, collectionName, collectionStatuses } from '../../models/payments';
 
+type DurationUnit = 'minutes' | 'hours' | 'days';
+const DURATION_MS: Record<DurationUnit, number> = { minutes: 60_000, hours: 3_600_000, days: 86_400_000 };
+
 @Component({
   selector: 'app-resident-view',
   standalone: true,
@@ -220,14 +223,29 @@ import { PaymentCollection, collectionColor, collectionName, collectionStatuses 
             <!-- Valid From -->
             <div>
               <label class="block text-xs text-slate-400 mb-1">{{ t.t('visitor.date_from') }} <span class="text-red-400">*</span></label>
-              <input type="date" [(ngModel)]="visitorForm.date_from" [min]="getTodayDate()" [max]="getMaxDateFrom()" class="w-full rounded-lg bg-slate-900 border border-slate-600 text-white px-3 py-2" />
+              <div class="flex gap-2">
+                <input type="datetime-local" [ngModel]="visitorForm.date_from" (ngModelChange)="onValidFromChange($event)" [min]="getNowLocal()" [max]="getMaxDateFrom()" class="flex-1 min-w-0 rounded-lg bg-slate-900 border border-slate-600 text-white px-3 py-2" />
+                <button type="button" class="shrink-0 rounded-lg border border-emerald-500/50 text-emerald-400 text-xs px-3 hover:bg-emerald-500/10" (click)="onValidFromChange('')">{{ t.t('visitor.now') }}</button>
+              </div>
               <p class="text-xs text-slate-500 mt-1">{{ t.t('visitor.date_from_help') }}</p>
             </div>
-            <!-- Valid Until -->
+            <!-- Duration -->
             <div>
-              <label class="block text-xs text-slate-400 mb-1">{{ t.t('visitor.date_to') }} <span class="text-red-400">*</span></label>
-              <input type="date" [(ngModel)]="visitorForm.date_to" [min]="visitorForm.date_from || getTodayDate()" [max]="getMaxDateTo()" [disabled]="!visitorForm.date_from" class="w-full rounded-lg bg-slate-900 border border-slate-600 text-white px-3 py-2 disabled:opacity-50 disabled:cursor-not-allowed" />
+              <label class="block text-xs text-slate-400 mb-1">{{ t.t('visitor.duration') }} <span class="text-red-400">*</span></label>
+              <div class="flex gap-2">
+                <input type="number" min="1" [(ngModel)]="visitorForm.duration" class="w-1/2 rounded-lg bg-slate-900 border border-slate-600 text-white px-3 py-2" />
+                <select [(ngModel)]="visitorForm.unit" class="w-1/2 rounded-lg bg-slate-900 border border-slate-600 text-white px-3 py-2">
+                  <option value="minutes">{{ t.t('visitor.unit_minutes') }}</option>
+                  <option value="hours">{{ t.t('visitor.unit_hours') }}</option>
+                  <option value="days">{{ t.t('visitor.unit_days') }}</option>
+                </select>
+              </div>
               <p class="text-xs text-slate-500 mt-1">{{ t.t('visitor.date_to_help') }}</p>
+            </div>
+            <!-- Valid Until (calculated) -->
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">{{ t.t('visitor.date_to') }}</label>
+              <div class="w-full rounded-lg bg-slate-900/50 border border-slate-700 text-slate-200 px-3 py-2 min-h-[2.5rem]">{{ validUntilLabel() }}</div>
             </div>
             <!-- Max Entries -->
             <div>
@@ -274,7 +292,8 @@ export class ResidentComponent implements OnInit {
     apartment_number: null as string | null,
     visitor_name: '',
     date_from: '',
-    date_to: '',
+    duration: 1,
+    unit: 'days' as DurationUnit,
     max_entries: 1,
   };
 
@@ -291,73 +310,54 @@ export class ResidentComponent implements OnInit {
     }
     return '018d7e29-4402-4ded-86f5-b5ca2a5052cf'; // Back Gate
   }
-  isDateRangeValid(): boolean {
-    if (!this.visitorForm.date_from || !this.visitorForm.date_to) {
-      return false;
-    }
-
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    
-    const dateFrom = new Date(this.visitorForm.date_from);
-    dateFrom.setHours(0, 0, 0, 0);
-    
-    const dateTo = new Date(this.visitorForm.date_to);
-    dateTo.setHours(0, 0, 0, 0);
-
-    // date_from can't be before today
-    if (dateFrom < today) {
-      return false;
-    }
-
-    // date_from can't be more than 1 week from today
-    const maxFromDate = new Date(today);
-    maxFromDate.setDate(maxFromDate.getDate() + 7);
-    if (dateFrom > maxFromDate) {
-      return false;
-    }
-
-    // date_to must be after date_from
-    if (dateTo <= dateFrom) {
-      return false;
-    }
-
-    // date_to can't be more than 1 week after date_from
-    const maxToDate = new Date(dateFrom);
-    maxToDate.setDate(maxToDate.getDate() + 7);
-    if (dateTo > maxToDate) {
-      return false;
-    }
-
-    return true;
+  /** Local "YYYY-MM-DDTHH:mm" string, as used by datetime-local inputs. */
+  private toLocalInput(d: Date): string {
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
   }
 
-  /**
-   * Get max allowed date for dateTo
-   */
-  getMaxDateTo(): string {
-    if (!this.visitorForm.date_from) {
-      return '';
-    }
-    const dateFrom = new Date(this.visitorForm.date_from);
-    dateFrom.setDate(dateFrom.getDate() + 7);
-    return dateFrom.toISOString().split('T')[0];
+  getNowLocal(): string {
+    return this.toLocalInput(new Date());
   }
 
-  /**
-   * Get today's date
-   */
-  getTodayDate(): string {
-    return new Date().toISOString().split('T')[0];
-  }
-
-  /**
-   * Get max allowed date for dateFrom (today + 7 days)
-   */
   getMaxDateFrom(): string {
     const date = new Date();
     date.setDate(date.getDate() + 7);
-    return date.toISOString().split('T')[0];
+    return this.toLocalInput(date);
+  }
+
+  visitorValidFrom(): Date | null {
+    const d = this.visitorForm.date_from ? new Date(this.visitorForm.date_from) : null;
+    return d && !isNaN(d.getTime()) ? d : null;
+  }
+
+  visitorValidUntil(): Date | null {
+    const from = this.visitorValidFrom();
+    const n = Number(this.visitorForm.duration);
+    if (!from || !Number.isFinite(n) || n <= 0) return null;
+    return new Date(from.getTime() + n * DURATION_MS[this.visitorForm.unit]);
+  }
+
+  validUntilLabel(): string {
+    const d = this.visitorValidUntil();
+    return d ? d.toLocaleString(this.t.lang() === 'ar' ? 'ar' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+  }
+
+  /** Past or empty values snap back to the current time. */
+  onValidFromChange(value: string) {
+    const now = this.getNowLocal();
+    this.visitorForm.date_from = !value || value < now ? now : value;
+  }
+
+  isDateRangeValid(): boolean {
+    const from = this.visitorValidFrom();
+    const until = this.visitorValidUntil();
+    if (!from || !until) return false;
+
+    const now = Date.now();
+    if (from.getTime() > now + 7 * DURATION_MS.days) return false;
+    if (until.getTime() - from.getTime() > 7 * DURATION_MS.days) return false;
+    return true;
   }
   requestSaving = signal(false);
   requestMessage = signal('');
@@ -401,18 +401,13 @@ export class ResidentComponent implements OnInit {
     const existingSession = this.notifications.getResidentSession();
     
     if (existingSession) {
-      console.log('[ResidentComponent] ✅ Existing resident session found:', existingSession.apartment_number);
       this.residentSessionActive.set(true);
       
       // Subscribe to updates on this apartment's visitor invitations
       this.notifications.subscribeToResidentUpdates(
         existingSession.apartment_number,
-        (invitation) => {
-          console.log('[ResidentComponent] Invitation update received:', invitation);
-        }
+        () => {}
       );
-    } else {
-      console.log('[ResidentComponent] ℹ️ No existing resident session - ready to create one when visitor request submitted');
     }
   }
 
@@ -495,8 +490,9 @@ export class ResidentComponent implements OnInit {
     this.visitorForm = {
       apartment_number: savedApt || null,
       visitor_name: '',
-      date_from: '',
-      date_to: '',
+      date_from: this.getNowLocal(),
+      duration: 1,
+      unit: 'days' as DurationUnit,
       max_entries: 1,
     };
     this.visitorRequestMessage.set('');
@@ -525,8 +521,10 @@ export class ResidentComponent implements OnInit {
     this.visitorRequestSaving.set(true);
     this.visitorRequestMessage.set('');
     this.visitorRequestError.set('');
-    
-    if (!this.visitorForm.apartment_number || !this.visitorForm.visitor_name || !this.visitorForm.date_from || !this.visitorForm.date_to) {
+    // A form left open may now hold a start time in the past
+    this.onValidFromChange(this.visitorForm.date_from);
+
+    if (!this.visitorForm.apartment_number || !this.visitorForm.visitor_name || !this.visitorForm.date_from) {
       this.visitorRequestError.set(this.t.t('validationRequired'));
       this.visitorRequestSaving.set(false);
       return;
@@ -543,16 +541,12 @@ export class ResidentComponent implements OnInit {
       
       // Store resident session for receiving approval/rejection notifications
       // This creates a persistent session that allows residents to receive real-time updates
-      const sessionId = this.notifications.storeResidentSession(this.visitorForm.apartment_number);
-      console.log('[ResidentComponent] ✅ Resident session created for apartment', this.visitorForm.apartment_number);
-      console.log('[ResidentComponent] 📱 Session will persist until browser tab closes');
-      console.log('[ResidentComponent] 🔔 You will receive a browser notification when request is approved/rejected');
+      this.notifications.storeResidentSession(this.visitorForm.apartment_number);
       
       // Subscribe to updates on this apartment's visitor invitations
       this.notifications.subscribeToResidentUpdates(
         this.visitorForm.apartment_number,
-        (invitation) => {
-          console.log('[ResidentComponent] 📲 Invitation update received:', invitation);
+        () => {
           this.residentSessionActive.set(true);
         }
       );
@@ -566,8 +560,8 @@ export class ResidentComponent implements OnInit {
         apartment_number: aptNumber,
         visitor_name: this.visitorForm.visitor_name,
         gate_id: gateId,
-        date_from: this.visitorForm.date_from,
-        date_to: this.visitorForm.date_to,
+        date_from: this.visitorValidFrom()!.toISOString(),
+        date_to: this.visitorValidUntil()!.toISOString(),
         max_entries: this.visitorForm.max_entries,
       });
       

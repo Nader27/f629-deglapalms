@@ -14,6 +14,12 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/gate/gate-access.component').then(m => m.GateAccessComponent)
   },
 
+  // Invitation link: camera scan with the PIN embedded in the URL (/scan?pin=123456)
+  {
+    path: 'scan',
+    loadComponent: () => import('./pages/gate/gate-scan.component').then(m => m.GateScanComponent)
+  },
+
   // Admin Login
   {
     path: 'admin/login',
@@ -24,23 +30,15 @@ export const routes: Routes = [
   {
     path: 'admin',
     canActivate: [authGuard],
+    loadComponent: () => import('./pages/admin-dashboard/admin-layout.component').then(m => m.AdminLayoutComponent),
     children: [
       {
         path: 'residents',
         loadComponent: () => import('./pages/admin-dashboard/manage-residents.component').then(m => m.ManageResidentsComponent)
       },
-      {
-        path: 'visitors',
-        loadComponent: () => import('./pages/admin-dashboard/manage-visitors.component').then(m => m.AdminVisitorsComponent)
-      },
-      {
-        path: 'notifications',
-        loadComponent: () => import('./pages/admin-dashboard/admin-notifications.component').then(m => m.AdminNotificationsComponent)
-      },
-      {
-        path: 'pending-approvals',
-        loadComponent: () => import('./pages/admin-dashboard/pending-approvals.component').then(m => m.PendingApprovalsComponent)
-      },
+      { path: 'visitors', redirectTo: 'gate-qr', pathMatch: 'full' },
+      { path: 'notifications', redirectTo: 'residents', pathMatch: 'full' },
+      { path: 'pending-approvals', redirectTo: 'residents', pathMatch: 'full' },
       {
         path: 'gate-qr',
         loadComponent: () => import('./pages/admin-dashboard/gate-qr-management.component').then(m => m.GateQrManagementComponent)
@@ -49,10 +47,7 @@ export const routes: Routes = [
         path: 'finance',
         loadComponent: () => import('./pages/admin-dashboard/manage-finance.component').then(m => m.ManageFinanceComponent)
       },
-      {
-        path: 'gate-cards',
-        loadComponent: () => import('./pages/admin-dashboard/manage-gate-cards.component').then(m => m.ManageGateCardsComponent)
-      },
+      { path: 'gate-cards', redirectTo: 'gate-qr', pathMatch: 'full' },
       { path: '', redirectTo: 'residents', pathMatch: 'full' }
     ]
   },

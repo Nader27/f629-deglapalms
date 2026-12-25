@@ -67,7 +67,9 @@ CREATE POLICY "Admin Full Access Transactions" ON transactions FOR ALL USING (au
 CREATE TABLE app_settings (
   id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id), -- forces exactly one row
   payment_url TEXT,
-  whatsapp_url TEXT
+  whatsapp_url TEXT,
+  gate_access_timeout_minutes INTEGER NOT NULL DEFAULT 30 CHECK (gate_access_timeout_minutes BETWEEN 1 AND 1440),
+  gate_support_whatsapp TEXT -- phone number (international, digits) or full WhatsApp link
 );
 
 ALTER TABLE app_settings ENABLE ROW LEVEL SECURITY;

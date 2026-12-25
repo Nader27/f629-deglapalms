@@ -25,179 +25,6 @@ const BACK_GATE_ID = '018d7e29-4402-4ded-86f5-b5ca2a5052cf';
 app.use('/api', express.json());
 
 /**
- * POST /api/visitor-invitations
- * Create a new visitor invitation request
- * Body: { apartment_number, visitor_name, gate_id, date_from, date_to, max_entries }
- */
-app.post('/api/visitor-invitations', async (req, res): Promise<void> => {
-  try {
-    const { apartment_number, visitor_name, gate_id, date_from, date_to, max_entries } = req.body;
-
-    // Validate required fields
-    if (!apartment_number || !visitor_name || !gate_id || !date_from || !date_to || !max_entries) {
-      res.status(400).json({
-        success: false,
-        error: 'Missing required fields: apartment_number, visitor_name, gate_id, date_from, date_to, max_entries'
-      });
-      return;
-    }
-
-    // Validate apartment number (1-67)
-    if (apartment_number < 1 || apartment_number > 67) {
-      res.status(400).json({
-        success: false,
-        error: 'Invalid apartment number (must be 1-67)'
-      });
-      return;
-    }
-
-    // Validate gate ID
-    if (gate_id !== FRONT_GATE_ID && gate_id !== BACK_GATE_ID) {
-      res.status(400).json({
-        success: false,
-        error: 'Invalid gate ID'
-      });
-      return;
-    }
-
-    // Validate date range
-    if (new Date(date_to) < new Date(date_from)) {
-      res.status(400).json({
-        success: false,
-        error: 'date_to must be after date_from'
-      });
-      return;
-    }
-
-    // Validate max entries
-    if (max_entries < 1) {
-      res.status(400).json({
-        success: false,
-        error: 'max_entries must be at least 1'
-      });
-      return;
-    }
-
-    // In a real implementation, would call: await supabase.createVisitorInvitation(...)
-    // For now, return mock response
-    res.status(201).json({
-      success: true,
-      data: {
-        id: 'mock-id-' + Date.now(),
-        apartment_number,
-        visitor_name,
-        gate_id,
-        date_from,
-        date_to,
-        max_entries,
-        status: 'pending',
-        created_at: new Date().toISOString()
-      }
-    });
-  } catch (error) {
-    console.error('Error creating visitor invitation:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Internal server error'
-    });
-  }
-});
-
-/**
- * POST /api/visitor-invitations/:id/approve
- * Admin approval of visitor invitation with PIN generation
- * Body: { pin_code } (optional - if not provided, one will be generated)
- */
-app.post('/api/visitor-invitations/:id/approve', async (req, res): Promise<void> => {
-  try {
-    const { id } = req.params;
-    const { pin_code } = req.body;
-
-    if (!id) {
-      res.status(400).json({
-        success: false,
-        error: 'Missing invitation ID'
-      });
-      return;
-    }
-
-    // Validate PIN if provided
-    if (pin_code && !/^\d{6}$/.test(pin_code)) {
-      res.status(400).json({
-        success: false,
-        error: 'PIN must be exactly 6 digits'
-      });
-      return;
-    }
-
-    // In real implementation: await supabase.approveVisitorInvitation(...)
-    const generatedPin = pin_code || String(Math.floor(Math.random() * 1000000)).padStart(6, '0');
-
-    res.json({
-      success: true,
-      data: {
-        id,
-        status: 'approved',
-        pin_code: generatedPin,
-        reviewed_at: new Date().toISOString()
-      }
-    });
-  } catch (error) {
-    console.error('Error approving visitor invitation:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Internal server error'
-    });
-  }
-});
-
-/**
- * POST /api/visitor-invitations/:id/decline
- * Admin decline of visitor invitation
- * Body: { decline_reason }
- */
-app.post('/api/visitor-invitations/:id/decline', async (req, res): Promise<void> => {
-  try {
-    const { id } = req.params;
-    const { decline_reason } = req.body;
-
-    if (!id) {
-      res.status(400).json({
-        success: false,
-        error: 'Missing invitation ID'
-      });
-      return;
-    }
-
-    if (!decline_reason) {
-      res.status(400).json({
-        success: false,
-        error: 'decline_reason is required'
-      });
-      return;
-    }
-
-    // In real implementation: await supabase.declineVisitorInvitation(...)
-
-    res.json({
-      success: true,
-      data: {
-        id,
-        status: 'declined',
-        decline_reason,
-        reviewed_at: new Date().toISOString()
-      }
-    });
-  } catch (error) {
-    console.error('Error declining visitor invitation:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Internal server error'
-    });
-  }
-});
-
-/**
  * POST /api/gate-access
  * Attempt gate access with PIN code (SERVER-SIDE SECURE ENDPOINT)
  * - Frontend sends only PIN and gate_id
@@ -261,6 +88,62 @@ app.post('/api/gate-access', async (req, res): Promise<void> => {
       success: false,
       error: 'Internal server error'
     });
+  }
+});
+
+/**
+ * POST /api/gate-access-requests/:id/open
+ * Opens the gate for an approved, unexpired access request.
+ */
+app.post('/api/gate-access-requests/:id/open', async (req, res): Promise<void> => {
+  try {
+    const result = await gateAccessService.openForApprovedRequest(req.params.id);
+    if (result.success) {
+      res.status(200).json({ success: true, data: { gateName: result.gateName, message: result.message } });
+    } else {
+      res.status(403).json({ success: false, errorCode: result.errorCode, error: result.error });
+    }
+  } catch (error) {
+    console.error('Error opening gate for request:', error);
+    res.status(500).json({ success: false, error: 'Internal server error' });
+  }
+});
+
+/**
+ * GET /api/admin/gate-webhooks
+ * Masked webhook configuration per gate. Admin only (Supabase access token as Bearer).
+ */
+app.get('/api/admin/gate-webhooks', async (req, res): Promise<void> => {
+  try {
+    const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+    if (!token || !(await gateAccessService.isAdminToken(token))) {
+      res.status(401).json({ success: false, error: 'Unauthorized' });
+      return;
+    }
+    res.json({ success: true, data: gateAccessService.getWebhookStatus() });
+  } catch (error) {
+    console.error('Error reading webhook status:', error);
+    res.status(500).json({ success: false, error: 'Internal server error' });
+  }
+});
+
+/**
+ * POST /api/admin/gates/:gateId/open
+ * Sends the open webhook for a gate. Admin only.
+ */
+app.post('/api/admin/gates/:gateId/open', async (req, res): Promise<void> => {
+  try {
+    const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+    const adminEmail = token ? await gateAccessService.getAdminEmail(token) : null;
+    if (adminEmail === null) {
+      res.status(401).json({ success: false, error: 'Unauthorized' });
+      return;
+    }
+    const result = await gateAccessService.openGateAsAdmin(req.params['gateId'], adminEmail);
+    res.status(result.success ? 200 : 502).json(result);
+  } catch (error) {
+    console.error('Error opening gate:', error);
+    res.status(500).json({ success: false, error: 'Internal server error' });
   }
 });
 

@@ -1,6 +1,5 @@
 import { Component, OnInit, computed, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import { RfidFobPreviewComponent } from '../../components/rfid-fob-preview.component';
 import {
   GateCard,
@@ -141,18 +140,14 @@ export function matchesApartmentFilter(card: GateCard, filter: string): boolean 
 @Component({
   selector: 'app-manage-gate-cards',
   standalone: true,
-  imports: [FormsModule, RouterLink, RfidFobPreviewComponent],
+  imports: [FormsModule, RfidFobPreviewComponent],
   template: `
-    <div class="min-h-screen bg-slate-100 p-6">
+    <div class="bg-slate-100 p-6">
       <header class="flex flex-wrap items-center justify-between gap-4 mb-6">
         <div>
           <h1 class="text-2xl font-bold text-slate-800">Gate Cards</h1>
           <p class="text-slate-500 text-sm">Assign RFID cards to apartments or building staff (security / admin)</p>
         </div>
-        <nav class="flex gap-2">
-          <a routerLink="/" class="px-4 py-2 rounded-lg bg-white border border-slate-300 text-sm hover:bg-slate-50 flex items-center gap-2">🏠 View Public Page</a>
-          <a routerLink="/admin/residents" class="px-4 py-2 rounded-lg bg-slate-800 text-white text-sm hover:bg-slate-700">← Residents</a>
-        </nav>
       </header>
 
       <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 mb-6">

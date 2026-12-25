@@ -1,13 +1,16 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { SupabaseService } from './supabase.service';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { ResidentInfoApproval } from '../models/building';
+
+export type NotificationSection = 'access' | 'visitors' | 'residents';
 
 @Injectable({ providedIn: 'root' })
 export class NotificationService {
   private supabase = inject(SupabaseService);
   private approvalsChannel: RealtimeChannel | null = null;
   private visitorInvitationsChannel: RealtimeChannel | null = null;
+  private gateRequestsChannel: RealtimeChannel | null = null;
   private residentUpdatesChannel: RealtimeChannel | null = null; // For resident session updates
   private notificationPermissionRequested = false;
 
@@ -21,26 +24,25 @@ export class NotificationService {
     }
 
     if (Notification.permission === 'granted') {
-      console.log('[NotificationService] Notification permission already granted');
       return true;
     }
 
     if (Notification.permission !== 'denied' && !this.notificationPermissionRequested) {
       this.notificationPermissionRequested = true;
-      console.log('[NotificationService] Requesting notification permission...');
       const permission = await Notification.requestPermission();
-      console.log('[NotificationService] Notification permission result:', permission);
       return permission === 'granted';
     }
 
-    console.log('[NotificationService] Notification permission already denied');
     return false;
   }
 
+  /** Section of the admin notifications dialog to open (set when a browser notification is clicked). */
+  openSection = signal<{ section: NotificationSection; at: number } | null>(null);
+
   /**
-   * Show a browser notification.
+   * Show a browser notification. `section` makes a click open that section of the admin dialog.
    */
-  notify(title: string, options?: NotificationOptions): void {
+  notify(title: string, options?: NotificationOptions & { section?: NotificationSection }): void {
     if (!('Notification' in window)) {
       console.warn('[NotificationService] Browser does not support notifications');
       return;
@@ -52,18 +54,19 @@ export class NotificationService {
     }
 
     try {
+      const { section, ...notificationOptions } = options ?? {};
       const notification = new Notification(title, {
         icon: '/building-icon.png',
         badge: '/building-badge.png',
         tag: 'building-app-notification',
-        ...options,
+        ...notificationOptions,
       });
-      console.log('[NotificationService] Notification sent:', title);
       
       // Handle notification events
       notification.onclick = () => {
-        console.log('[NotificationService] Notification clicked:', title);
         window.focus();
+        if (section) this.openSection.set({ section, at: Date.now() });
+        notification.close();
       };
     } catch (error) {
       console.error('[NotificationService] Failed to show notification:', error);
@@ -80,11 +83,9 @@ export class NotificationService {
    */
   subscribeToApprovalRequests(onNewRequest: (count: number) => void): void {
     if (this.approvalsChannel) {
-      console.log('[NotificationService] Already subscribed to approval requests');
       return;
     }
 
-    console.log('[NotificationService] Subscribing to approval requests...');
     try {
       this.approvalsChannel = this.supabase.client
         .channel('public:resident_info_approvals', {
@@ -97,11 +98,11 @@ export class NotificationService {
           'postgres_changes',
           { event: 'INSERT', schema: 'public', table: 'resident_info_approvals' },
           (payload) => {
-            console.log('[NotificationService] ✅ DATABASE CHANGE RECEIVED - New approval request:', payload);
             const approval = payload.new as ResidentInfoApproval;
             this.notify('New Resident Info Request', {
               body: `Apartment ${approval.apt_number} has submitted a request to update resident information.`,
               tag: 'approval-request',
+              section: 'residents',
               requireInteraction: true,
             });
             // Reload approvals count
@@ -109,10 +110,7 @@ export class NotificationService {
           }
         )
         .subscribe((status) => {
-          console.log('[NotificationService] Approvals channel subscription status:', status);
-          if (status === 'SUBSCRIBED') {
-            console.log('[NotificationService] ✅ Successfully subscribed to resident_info_approvals table');
-          } else if (status === 'CHANNEL_ERROR') {
+          if (status === 'CHANNEL_ERROR') {
             console.error('[NotificationService] ❌ Channel error subscribing to resident_info_approvals');
           } else if (status === 'TIMED_OUT') {
             console.error('[NotificationService] ❌ Subscription timed out for resident_info_approvals');
@@ -151,11 +149,9 @@ export class NotificationService {
    */
   subscribeToVisitorInvitations(onNewInvitation: (count: number) => void): void {
     if (this.visitorInvitationsChannel) {
-      console.log('[NotificationService] Already subscribed to visitor invitations');
       return;
     }
 
-    console.log('[NotificationService] Subscribing to visitor invitations...');
     try {
       this.visitorInvitationsChannel = this.supabase.client
         .channel('public:visitor_invitations', {
@@ -168,12 +164,12 @@ export class NotificationService {
           'postgres_changes',
           { event: 'INSERT', schema: 'public', table: 'visitor_invitations' },
           (payload) => {
-            console.log('[NotificationService] ✅ DATABASE CHANGE RECEIVED - New visitor invitation:', payload);
             const invitation = payload.new as any;
             const gateName = invitation.gate_id === '613bc93a-4c52-43fe-84d1-86f90bccf2a9' ? 'Front Gate' : 'Back Gate';
             this.notify('New Visitor Invitation Request', {
               body: `Apartment ${invitation.apartment_number}: ${invitation.visitor_name} requests access to ${gateName}`,
               tag: 'visitor-invitation-request',
+              section: 'visitors',
               requireInteraction: true,
             });
             // Reload invitations count
@@ -181,10 +177,7 @@ export class NotificationService {
           }
         )
         .subscribe((status) => {
-          console.log('[NotificationService] Visitor invitations channel subscription status:', status);
-          if (status === 'SUBSCRIBED') {
-            console.log('[NotificationService] ✅ Successfully subscribed to visitor_invitations table');
-          } else if (status === 'CHANNEL_ERROR') {
+          if (status === 'CHANNEL_ERROR') {
             console.error('[NotificationService] ❌ Channel error subscribing to visitor_invitations');
           } else if (status === 'TIMED_OUT') {
             console.error('[NotificationService] ❌ Subscription timed out for visitor_invitations');
@@ -192,6 +185,42 @@ export class NotificationService {
         });
     } catch (error) {
       console.error('[NotificationService] ❌ Error subscribing to visitor invitations:', error);
+    }
+  }
+
+  /**
+   * Subscribe to new gate access requests (a visitor at the gate asking to be let in).
+   */
+  subscribeToGateAccessRequests(onNewRequest: () => void): void {
+    if (this.gateRequestsChannel) return;
+    try {
+      this.gateRequestsChannel = this.supabase.client
+        .channel('public:gate_access_requests')
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'gate_access_requests' },
+          (payload) => {
+            const request = payload.new as { gate_id: string };
+            const gateName = request.gate_id === '613bc93a-4c52-43fe-84d1-86f90bccf2a9' ? 'Front Gate' : 'Back Gate';
+            this.notify('Gate Access Request', {
+              body: `Someone at the ${gateName} is asking to be let in.`,
+              tag: 'gate-access-request',
+              section: 'access',
+              requireInteraction: true,
+            });
+            onNewRequest();
+          }
+        )
+        .subscribe();
+    } catch (error) {
+      console.error('[NotificationService] Error subscribing to gate access requests:', error);
+    }
+  }
+
+  unsubscribeFromGateAccessRequests(): void {
+    if (this.gateRequestsChannel) {
+      this.supabase.client.removeChannel(this.gateRequestsChannel);
+      this.gateRequestsChannel = null;
     }
   }
 
@@ -238,7 +267,6 @@ export class NotificationService {
     };
     
     sessionStorage.setItem('resident_session', JSON.stringify(session));
-    console.log('[NotificationService] ✅ Resident session stored:', { apartment: apartmentNumber, sessionId });
     
     return sessionId;
   }
@@ -264,7 +292,6 @@ export class NotificationService {
   clearResidentSession(): void {
     sessionStorage.removeItem('resident_session');
     this.unsubscribeFromResidentUpdates();
-    console.log('[NotificationService] Resident session cleared');
   }
 
   /**
@@ -276,11 +303,9 @@ export class NotificationService {
    */
   subscribeToResidentUpdates(apartmentNumber: string, onUpdate: (invitation: any) => void): void {
     if (this.residentUpdatesChannel) {
-      console.log('[NotificationService] Already subscribed to resident updates for apartment', apartmentNumber);
       return;
     }
 
-    console.log('[NotificationService] Setting up resident subscription for apartment', apartmentNumber);
     try {
       // Create a unique channel for this apartment
       const channelName = `resident:${apartmentNumber}:visitor_invitations`;
@@ -302,7 +327,6 @@ export class NotificationService {
           },
           (payload) => {
             const invitation = payload.new as any;
-            console.log('[NotificationService] ✅ RESIDENT UPDATE RECEIVED - Visitor invitation updated:', invitation);
             
             // Check if status changed to approved or declined
             const oldStatus = (payload.old as any)?.status;
@@ -326,10 +350,7 @@ export class NotificationService {
           }
         )
         .subscribe((status) => {
-          console.log('[NotificationService] Resident updates channel subscription status:', status);
-          if (status === 'SUBSCRIBED') {
-            console.log('[NotificationService] ✅ Resident successfully subscribed to invitation updates for apartment', apartmentNumber);
-          } else if (status === 'CHANNEL_ERROR') {
+          if (status === 'CHANNEL_ERROR') {
             console.error('[NotificationService] ❌ Channel error subscribing to resident updates');
           } else if (status === 'TIMED_OUT') {
             console.error('[NotificationService] ❌ Subscription timed out for resident updates');
@@ -345,7 +366,6 @@ export class NotificationService {
    */
   unsubscribeFromResidentUpdates(): void {
     if (this.residentUpdatesChannel) {
-      console.log('[NotificationService] Unsubscribing from resident updates');
       this.supabase.client.removeChannel(this.residentUpdatesChannel);
       this.residentUpdatesChannel = null;
     }

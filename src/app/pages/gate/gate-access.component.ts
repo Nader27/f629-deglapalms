@@ -91,6 +91,7 @@ interface GateInfo {
         [errorMessage]="errorMessage()"
         [timestamp]="accessTimestamp()"
         [countdownSeconds]="countdownSeconds()"
+        (closed)="closeStatus()"
       ></app-access-status>
 
       <!-- Main Page Content (not shown when modals are open) -->
@@ -144,13 +145,6 @@ interface GateInfo {
                 {{ 'gate.whatsapp_support' | translate }}
               </a>
             </div>
-
-            <!-- Info Box -->
-            <div class="mt-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
-              <p class="text-sm text-blue-700">
-                {{ 'gate.position_qr' | translate }}
-              </p>
-            </div>
           </div>
 
           <!-- Scenario: Invitation Link -->
@@ -178,18 +172,43 @@ interface GateInfo {
 
           <!-- Scenario: Approval Flow -->
           <div *ngIf="scenario() === 'approval'" class="space-y-4 text-center">
-            <svg class="h-16 w-16 mx-auto text-blue-600 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-            </svg>
-            <h2 class="text-xl font-bold text-gray-900">{{ 'gate.awaiting_approval' | translate }}</h2>
-            <p class="text-gray-600">{{ 'gate.admin_reviewing' | translate }}</p>
-            <p class="text-xs text-gray-500">{{ 'gate.page_will_update' | translate }}</p>
+            <ng-container *ngIf="requestState() === 'pending'">
+              <svg class="h-16 w-16 mx-auto text-blue-600 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+              </svg>
+              <h2 class="text-xl font-bold text-gray-900">{{ 'gate.awaiting_approval' | translate }}</h2>
+              <p class="text-gray-600">{{ 'gate.admin_reviewing' | translate }}</p>
+              <p class="text-xs text-gray-500">{{ 'gate.page_will_update' | translate }}</p>
+            </ng-container>
+            <ng-container *ngIf="requestState() === 'approved'">
+              <div class="text-5xl">✅</div>
+              <h2 class="text-xl font-bold text-green-700">{{ 'gate.request_approved' | translate }}</h2>
+            </ng-container>
+            <ng-container *ngIf="requestState() === 'declined'">
+              <div class="text-5xl">❌</div>
+              <h2 class="text-xl font-bold text-red-700">{{ 'gate.request_declined' | translate }}</h2>
+            </ng-container>
+            <ng-container *ngIf="requestState() === 'expired'">
+              <div class="text-5xl">⏰</div>
+              <h2 class="text-xl font-bold text-amber-700">{{ 'gate.request_expired' | translate }}</h2>
+            </ng-container>
+            <ng-container *ngIf="requestState() === 'error'">
+              <div class="text-5xl">⚠️</div>
+              <h2 class="text-xl font-bold text-red-700">{{ 'gate.request_failed' | translate }}</h2>
+            </ng-container>
             <button
-              (click)="goHome()"
+              *ngIf="requestState() !== 'pending' && requestState() !== 'approved'"
+              (click)="startApprovalFlow()"
+              class="mt-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition font-medium"
+            >
+              {{ 'gate.try_again' | translate }}
+            </button>
+            <button
+              (click)="closeApproval()"
               class="mt-6 px-4 py-2 bg-slate-800 text-white rounded-lg hover:bg-slate-700 transition font-medium"
             >
-              ← {{ 'common.back' | translate }}
+              {{ 'common.close' | translate }}
             </button>
           </div>
         </div>
@@ -240,14 +259,21 @@ export class GateAccessComponent implements OnInit, OnDestroy {
   accessTimestamp = signal<Date | null>(null);
   countdownSeconds = signal(5);
 
-  // Redirect timer
-  private redirectTimer: any;
+  private pollTimer: any = null;
+  requestState = signal<'pending' | 'approved' | 'declined' | 'expired' | 'error'>('pending');
+
+  supportWhatsapp = signal('');
 
   whatsappLink = computed(() => {
-    return 'https://wa.me/?text=I%20need%20gate%20access.%20Please%20help!';
+    const text = 'I need gate access. Please help!';
+    const value = this.supportWhatsapp().trim();
+    if (/^https?:\/\//i.test(value)) return value;
+    const digits = value.replace(/\D/g, '');
+    return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
   });
 
   ngOnInit() {
+    this.supabaseService.getGateSupportWhatsapp().then(v => this.supportWhatsapp.set(v)).catch(() => {});
     this.route.params
       .pipe(takeUntil(this.destroy$))
       .subscribe(params => {
@@ -277,9 +303,7 @@ export class GateAccessComponent implements OnInit, OnDestroy {
   ngOnDestroy() {
     this.destroy$.next();
     this.destroy$.complete();
-    if (this.redirectTimer) {
-      clearInterval(this.redirectTimer);
-    }
+    this.stopPolling();
   }
 
   private determineScenario() {
@@ -297,7 +321,7 @@ export class GateAccessComponent implements OnInit, OnDestroy {
       const gate: GateInfo = {
         id: this.gateId(),
         name: this.gateId() === '613bc93a-4c52-43fe-84d1-86f90bccf2a9' ? 'Front Gate' : 'Back Gate',
-        qr_url: `${window.location.origin}/gate/${this.gateId()}`
+        qr_url: `${typeof window !== 'undefined' ? window.location.origin : ''}/gate/${this.gateId()}`
       };
       this.gateInfo.set(gate);
     } catch (err: any) {
@@ -336,9 +360,6 @@ export class GateAccessComponent implements OnInit, OnDestroy {
       this.accessTimestamp.set(new Date());
       this.accessStatus.set('success');
       this.verifyingPin.set(false);
-
-      // Redirect after countdown
-      this.startRedirectCountdown();
     } catch (err: any) {
       this.handleAccessError({
         code: 'DEVICE_ERROR',
@@ -363,12 +384,47 @@ export class GateAccessComponent implements OnInit, OnDestroy {
     }
   }
 
-  startApprovalFlow() {
-    // Switch to approval scenario
+  async startApprovalFlow() {
+    this.stopPolling();
     this.scenario.set('approval');
+    this.requestState.set('pending');
+    try {
+      const request = await this.supabaseService.createGateAccessRequest(this.gateId());
+      this.pollTimer = setInterval(() => this.checkRequest(request.id), 3000);
+    } catch (err) {
+      console.error('Failed to create gate access request:', err);
+      this.requestState.set('error');
+    }
+  }
 
-    // Create an access request (in Phase 3c)
-    // For now, just show the loading state
+  private async checkRequest(id: string) {
+    try {
+      const request = await this.supabaseService.getGateAccessRequest(id);
+      if (!request) return;
+      if (request.status === 'pending') {
+        if (new Date(request.expires_at).getTime() <= Date.now()) {
+          this.stopPolling();
+          this.requestState.set('expired');
+        }
+      } else if (request.status === 'declined') {
+        this.stopPolling();
+        this.requestState.set('declined');
+      } else if (request.status === 'approved') {
+        this.stopPolling();
+        const response = await fetch(`/api/gate-access-requests/${id}/open`, { method: 'POST' });
+        const data = await response.json().catch(() => ({}));
+        this.requestState.set(response.ok ? 'approved' : data.errorCode === 'EXPIRED' ? 'expired' : 'error');
+      }
+    } catch (err) {
+      console.error('Failed to check gate access request:', err);
+    }
+  }
+
+  private stopPolling() {
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
   }
 
   closePinModal() {
@@ -380,6 +436,20 @@ export class GateAccessComponent implements OnInit, OnDestroy {
     this.showQrScanner.set(false);
   }
 
+  /** Dismisses any result and returns to the gate's main page (no redirect). */
+  closeStatus() {
+    this.accessStatus.set(null);
+    this.showPinModal.set(false);
+    this.showQrScanner.set(false);
+    this.pinError.set(null);
+    this.errorCode.set(null);
+  }
+
+  closeApproval() {
+    this.stopPolling();
+    this.scenario.set(this.invitationPin() ? 'invitation' : 'direct');
+  }
+
   goHome() {
     this.router.navigate(['/']);
   }
@@ -387,7 +457,8 @@ export class GateAccessComponent implements OnInit, OnDestroy {
   private handleAccessError(data: any) {
     this.verifyingPin.set(false);
     this.accessStatus.set('error');
-    this.errorCode.set(data.code || 'UNKNOWN_ERROR');
+    const code = data.errorCode || data.code;
+    this.errorCode.set(code || 'UNKNOWN_ERROR');
 
     // Map error codes to user-friendly messages
     const errorMessages: Record<string, [string, string]> = {
@@ -400,23 +471,8 @@ export class GateAccessComponent implements OnInit, OnDestroy {
       'UNKNOWN_ERROR': ['Error', 'An unexpected error occurred. Please try again.']
     };
 
-    const [title, message] = errorMessages[data.code] || errorMessages['UNKNOWN_ERROR'];
+    const [title, message] = errorMessages[code] || errorMessages['UNKNOWN_ERROR'];
     this.errorTitle.set(title);
     this.errorMessage.set(message);
-  }
-
-  private startRedirectCountdown() {
-    let count = 5;
-    this.countdownSeconds.set(count);
-
-    this.redirectTimer = setInterval(() => {
-      count--;
-      this.countdownSeconds.set(count);
-
-      if (count <= 0) {
-        clearInterval(this.redirectTimer);
-        this.goHome();
-      }
-    }, 1000);
   }
 }

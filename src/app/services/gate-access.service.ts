@@ -132,8 +132,8 @@ export class GateAccessService {
     }
 
     // Check expiration date
-    const today = new Date().toISOString().split('T')[0];
-    if (today < invitation.date_from || today > invitation.date_to) {
+    const now = Date.now();
+    if (now < new Date(invitation.date_from).getTime() || now > new Date(invitation.date_to).getTime()) {
       this.rateLimit.recordFailedAttempt(rateKey);
       await this.supabase.logGateAccess({
         gate_id: gateId,

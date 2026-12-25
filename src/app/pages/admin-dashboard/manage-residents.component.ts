@@ -1,6 +1,5 @@
 import { Component, OnInit, OnDestroy, computed, signal, inject } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { SupabaseService } from '../../services/supabase.service';
 import { NotificationService } from '../../services/notification.service';
@@ -26,61 +25,9 @@ type CollectionForm = PaymentCollection & { saved: boolean };
 @Component({
   selector: 'app-manage-residents',
   standalone: true,
-  imports: [FormsModule, RouterLink, DatePipe, BuildingPlanComponent, FloorTabsComponent],
+  imports: [FormsModule, DatePipe, BuildingPlanComponent, FloorTabsComponent],
   template: `
-    <div class="min-h-screen bg-slate-100">
-      <!-- Full-width header with home button -->
-      <header class="bg-white border-b border-slate-200 mb-6">
-        <div class="p-6">
-          <a routerLink="/" class="w-full block px-4 py-3 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-center font-bold flex items-center justify-center gap-2 transition">
-            🏠 View Public Page (Home)
-          </a>
-        </div>
-
-        <!-- Admin section buttons -->
-        <div class="border-t border-slate-200 px-6 py-4">
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <a routerLink="/admin/residents" class="group block">
-              <div class="p-4 rounded-lg bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 transition text-center">
-                <div class="text-3xl mb-2">👥</div>
-                <div class="font-semibold text-slate-800 group-hover:text-blue-600">Residents</div>
-                <div class="text-xs text-slate-500">Manage apartments</div>
-              </div>
-            </a>
-            <a routerLink="/admin/finance" class="group block">
-              <div class="p-4 rounded-lg bg-slate-50 hover:bg-green-50 border border-slate-200 hover:border-green-300 transition text-center">
-                <div class="text-3xl mb-2">💰</div>
-                <div class="font-semibold text-slate-800 group-hover:text-green-600">Finance</div>
-                <div class="text-xs text-slate-500">Income & expenses</div>
-              </div>
-            </a>
-            <a routerLink="/admin/gate-qr" class="group block">
-              <div class="p-4 rounded-lg bg-slate-50 hover:bg-orange-50 border border-slate-200 hover:border-orange-300 transition text-center">
-                <div class="text-3xl mb-2">🔐</div>
-                <div class="font-semibold text-slate-800 group-hover:text-orange-600">Gate Control</div>
-                <div class="text-xs text-slate-500">QR & PIN management</div>
-              </div>
-            </a>
-          </div>
-        </div>
-
-        <!-- Additional navigation -->
-        <div class="border-t border-slate-200 px-6 py-3 bg-slate-50 flex gap-3 flex-wrap justify-end">
-          <a routerLink="/admin/pending-approvals" class="px-4 py-2 rounded-lg bg-amber-600 text-white text-sm hover:bg-amber-700 transition">
-            ⏳ Pending Approvals
-          </a>
-          <a routerLink="/admin/gate-cards" class="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm hover:bg-indigo-700 transition">
-            🎫 Gate Cards
-          </a>
-          <a routerLink="/admin/visitors" class="px-4 py-2 rounded-lg bg-purple-600 text-white text-sm hover:bg-purple-700 transition">
-            📋 Visitors
-          </a>
-          <a routerLink="/admin/notifications" class="px-4 py-2 rounded-lg bg-red-600 text-white text-sm hover:bg-red-700 transition">
-            🔔 Notifications
-          </a>
-        </div>
-      </header>
-
+    <div class="bg-slate-100">
       <!-- Main content -->
       <div class="p-6">
         <div class="mb-6">

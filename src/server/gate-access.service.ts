@@ -27,9 +27,10 @@ export interface GateAccessResponse {
 class GateAccessServiceBackend {
   private supabase = createClient(environment.supabaseUrl, environment.supabaseKey);
   private rateLimitStore = new Map<string, { count: number; resetTime: number }>();
+  private openedRequests = new Set<string>();
 
   // Map gate IDs to names and webhook URLs
-  private gateMap = new Map<string, { name: string; webhookUrl?: string }>();
+  private gateMap = new Map<string, { name: string; webhookUrl?: string; deviceType: string; switchId: number; pulseSeconds: number }>();
 
   constructor() {
     this.initializeGates();
@@ -52,9 +53,63 @@ class GateAccessServiceBackend {
       const config = gateConfig[gateName];
       this.gateMap.set(gateId, {
         name: gateName.charAt(0).toUpperCase() + gateName.slice(1),
-        webhookUrl: config?.webhook_url
+        webhookUrl: config?.webhook_url,
+        deviceType: String(config?.device_type ?? 'mock').toLowerCase(),
+        switchId: Number(config?.switch_id ?? 0),
+        pulseSeconds: Number(config?.pulse_seconds ?? 1),
       });
     });
+  }
+
+  /** Verifies a Supabase access token belongs to a signed-in admin. */
+  async isAdminToken(token: string): Promise<boolean> {
+    const { data, error } = await this.supabase.auth.getUser(token);
+    return !error && !!data.user;
+  }
+
+  /** Admin-initiated open (already authorized by the caller). */
+  async openGateAsAdmin(gateId: string, adminEmail: string | null): Promise<{ success: boolean; error?: string }> {
+    const gateInfo = this.gateMap.get(gateId);
+    if (!gateInfo) return { success: false, error: 'Unknown gate' };
+    const result = await this.sendWebhookToDevice(gateId, gateInfo.name);
+    await this.logGateAccess({
+      gate_id: gateId,
+      visitor_name: 'Admin',
+      success: result.success,
+      access_type: 'admin',
+      granted_by: adminEmail,
+      error_code: result.success ? null : 'DEVICE_ERROR',
+      error_message: result.success ? null : result.error ?? null,
+    });
+    return result;
+  }
+
+  /** Email of the signed-in admin behind a Supabase access token, or null. */
+  async getAdminEmail(token: string): Promise<string | null> {
+    const { data, error } = await this.supabase.auth.getUser(token);
+    return error || !data.user ? null : data.user.email ?? '';
+  }
+
+  /** Webhook configuration for the admin UI. URLs are masked: webhook paths and queries often carry device tokens. */
+  getWebhookStatus(): { gate_id: string; name: string; configured: boolean; url: string | null; secret_configured: boolean }[] {
+    const secret = !!(environment as any).webhook_secret;
+    return [...this.gateMap.entries()].map(([gate_id, g]) => ({
+      gate_id,
+      name: g.name,
+      configured: !!g.webhookUrl,
+      url: g.webhookUrl ? this.maskUrl(g.webhookUrl) : null,
+      secret_configured: secret,
+    }));
+  }
+
+  private maskUrl(raw: string): string {
+    try {
+      const u = new URL(raw);
+      const path = u.pathname.split('/').map(s => (s.length > 6 ? `${s.slice(0, 3)}…` : s)).join('/');
+      return `${u.protocol}//${u.host}${path === '/' ? '' : path}${u.search ? '?…' : ''}`;
+    } catch {
+      return 'invalid URL';
+    }
   }
 
   /**
@@ -140,8 +195,8 @@ class GateAccessServiceBackend {
       }
 
       // 5. Check date range
-      const today = new Date().toISOString().split('T')[0];
-      if (today < invitation.date_from || today > invitation.date_to) {
+      const now = Date.now();
+      if (now < new Date(invitation.date_from).getTime() || now > new Date(invitation.date_to).getTime()) {
         this.recordFailedAttempt(rateLimitKey);
         await this.logGateAccess({
           gate_id,
@@ -176,8 +231,14 @@ class GateAccessServiceBackend {
         };
       }
 
-      // 7. All checks passed - increment usage
-      await this.incrementInvitationUsage(invitation.id);
+      // 7. All checks passed - count the use (atomic; fails if another request used the last entry)
+      if (!(await this.incrementInvitationUsage(invitation.id))) {
+        return {
+          success: false,
+          errorCode: 'EXHAUSTED',
+          error: 'Maximum entries already used'
+        };
+      }
 
       // 8. Send webhook to device (SERVER-SIDE ONLY - SECURE)
       const gateInfo = this.gateMap.get(gate_id);
@@ -197,8 +258,10 @@ class GateAccessServiceBackend {
         source_id: invitation.id,
         visitor_name: invitation.visitor_name,
         apartment_number: invitation.apartment_number,
-        pin_code: null, // Don't log full PIN for security
+        pin_code: `••${pin_code.slice(-2)}`, // never log the full PIN
         success: true,
+        access_type: 'pin',
+        granted_by: await this.approverEmail('visitor_invitations', 'reviewed_by_email', invitation.id),
         error_message: null,
         ip_address: ip_address || null
       });
@@ -228,6 +291,49 @@ class GateAccessServiceBackend {
   }
 
   /**
+   * Open the gate for an admin-approved access request (SERVER-SIDE ONLY).
+   * The request must be approved and still inside its 30 minute window; each request opens the gate once.
+   */
+  async openForApprovedRequest(requestId: string): Promise<GateAccessResponse> {
+    if (this.openedRequests.has(requestId)) {
+      return { success: false, errorCode: 'ALREADY_USED', error: 'This request was already used' };
+    }
+    const { data, error } = await this.supabase
+      .from('gate_access_requests')
+      .select('id, gate_id, status, expires_at')
+      .eq('id', requestId)
+      .maybeSingle();
+    if (error || !data) {
+      return { success: false, errorCode: 'NOT_FOUND', error: 'Request not found' };
+    }
+    if (data.status !== 'approved') {
+      return { success: false, errorCode: 'NOT_APPROVED', error: 'Request is not approved' };
+    }
+    if (new Date(data.expires_at).getTime() <= Date.now()) {
+      return { success: false, errorCode: 'EXPIRED', error: 'Request expired' };
+    }
+    this.openedRequests.add(requestId);
+    const gateInfo = this.gateMap.get(data.gate_id);
+    const result = await this.sendWebhookToDevice(data.gate_id, gateInfo?.name || 'Unknown Gate');
+    if (!result.success) {
+      console.error(`Webhook error for gate ${data.gate_id}: ${result.error}`);
+    }
+    await this.logGateAccess({
+      gate_id: data.gate_id,
+      source_id: null,
+      visitor_name: 'Access request',
+      pin_code: null,
+      success: result.success,
+      access_type: 'request',
+      granted_by: await this.approverEmail('gate_access_requests', 'decided_by_email', data.id),
+      error_message: result.success ? null : result.error ?? null,
+      error_code: result.success ? null : 'DEVICE_ERROR',
+      ip_address: null
+    });
+    return { success: true, gateId: data.gate_id, gateName: gateInfo?.name, message: 'Gate opening...' };
+  }
+
+  /**
    * Send webhook to device - CALLED ONLY FROM BACKEND
    * This keeps the device control secure and hidden from frontend
    */
@@ -242,13 +348,20 @@ class GateAccessServiceBackend {
       }
 
       // Build secure payload
-      const payload = {
-        gateId,
-        gateName,
-        action: 'open',
-        timestamp: new Date().toISOString(),
-        secret: (environment as any).webhook_secret || null // Add HMAC secret for verification
-      };
+      // Shelly Gen2/Gen3 RPC: turn the relay on and let the device switch it back off after the pulse.
+      const payload = gateInfo.deviceType === 'shelly'
+        ? {
+            id: 1,
+            method: 'Switch.Set',
+            params: { id: gateInfo.switchId, on: true, toggle_after: gateInfo.pulseSeconds },
+          }
+        : {
+            gateId,
+            gateName,
+            action: 'open',
+            timestamp: new Date().toISOString(),
+            secret: (environment as any).webhook_secret || null // Add HMAC secret for verification
+          };
 
       // Send webhook with retry logic
       return await this.sendWithRetry(gateInfo.webhookUrl, payload, 3);
@@ -321,6 +434,13 @@ class GateAccessServiceBackend {
    */
   private async getInvitationByPin(pinCode: string): Promise<any> {
     try {
+      // RLS hides expired invitations from anon, so a SECURITY DEFINER lookup lets us report "expired" instead of "invalid"
+      const rpc = await this.supabase.rpc('find_approved_invitation_by_pin', { p_pin: pinCode });
+      if (!rpc.error) {
+        const row = Array.isArray(rpc.data) ? rpc.data[0] : rpc.data;
+        return row ?? null;
+      }
+
       const { data, error } = await this.supabase
         .from('visitor_invitations')
         .select('id, apartment_number, visitor_name, gate_id, pin_code, date_from, date_to, max_entries, entries_used')
@@ -343,22 +463,27 @@ class GateAccessServiceBackend {
   /**
    * Increment invitation usage counter
    */
-  private async incrementInvitationUsage(invitationId: string): Promise<void> {
+  private async incrementInvitationUsage(invitationId: string): Promise<boolean> {
     try {
-      const { data: current } = await this.supabase
-        .from('visitor_invitations')
-        .select('entries_used')
-        .eq('id', invitationId)
-        .single();
-
-      if (!current) return;
-
-      await this.supabase
-        .from('visitor_invitations')
-        .update({ entries_used: (current.entries_used || 0) + 1 })
-        .eq('id', invitationId);
+      const { data, error } = await this.supabase.rpc('consume_visitor_invitation', { p_id: invitationId });
+      if (error) {
+        console.error('Error incrementing usage:', error);
+        return false;
+      }
+      return data !== null;
     } catch (error) {
       console.error('Error incrementing usage:', error);
+      return false;
+    }
+  }
+
+  /** Best-effort lookup of the approving admin's email; never blocks access (column comes from migration 006). */
+  private async approverEmail(table: string, column: string, id: string): Promise<string | null> {
+    try {
+      const { data, error } = await this.supabase.from(table).select(column).eq('id', id).maybeSingle();
+      return error ? null : ((data as Record<string, string | null> | null)?.[column] ?? null);
+    } catch {
+      return null;
     }
   }
 
@@ -367,7 +492,20 @@ class GateAccessServiceBackend {
    */
   private async logGateAccess(log: any): Promise<void> {
     try {
-      await this.supabase.from('gate_access_logs').insert(log);
+      const { error } = await this.supabase.rpc('log_gate_access', {
+        p_gate_id: log.gate_id,
+        p_success: !!log.success,
+        p_access_type: log.access_type ?? null,
+        p_source_id: log.source_id ?? null,
+        p_apartment_number: log.apartment_number ?? null,
+        p_visitor_name: log.visitor_name ?? null,
+        p_pin_code: log.pin_code ?? null,
+        p_error_code: log.error_code ?? null,
+        p_error_message: log.error_message ?? null,
+        p_ip_address: log.ip_address ?? null,
+        p_granted_by: log.granted_by ?? null,
+      });
+      if (error) console.error('Error logging access:', error);
     } catch (error) {
       console.error('Error logging access:', error);
     }

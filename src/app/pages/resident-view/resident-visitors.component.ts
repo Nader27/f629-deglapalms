@@ -370,7 +370,6 @@ export class ResidentVisitorsComponent implements OnInit, OnDestroy {
 
     try {
       // In a real app, call /api/visitor-invitations/{id}/revoke
-      console.log('Revoking request:', requestId);
       this.loadRequests();
     } catch (error) {
       console.error('Error revoking request:', error);

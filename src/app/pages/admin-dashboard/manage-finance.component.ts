@@ -1,6 +1,5 @@
 import { Component, OnInit, signal, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { FinanceService, Transaction } from '../../services/finance.service';
 import { TranslationService } from '../../services/translation.service';
@@ -11,15 +10,11 @@ import { nextUnpaidCollection } from '../../models/payments';
 @Component({
   selector: 'app-manage-finance',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule],
   template: `
-    <div class="min-h-screen bg-slate-100 p-6">
+    <div class="bg-slate-100 p-6">
       <header class="flex flex-wrap items-center justify-between gap-4 mb-6">
         <h1 class="text-2xl font-bold text-slate-800">Building Box — Finance</h1>
-        <nav class="flex gap-3">
-          <a routerLink="/" class="px-4 py-2 rounded-lg bg-white border border-slate-300 text-sm hover:bg-slate-50 flex items-center gap-2">🏠 View Public Page</a>
-          <a routerLink="/admin/residents" class="px-4 py-2 rounded-lg bg-slate-800 text-white text-sm hover:bg-slate-700">← Residents</a>
-        </nav>
       </header>
 
       <section class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">

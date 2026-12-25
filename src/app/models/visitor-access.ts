@@ -44,8 +44,20 @@ export interface GateAccessLog {
   accessed_at?: string;
   success: boolean;
   error_message: string | null;
-  error_code: 'INVALID_PIN' | 'EXPIRED' | 'EXHAUSTED' | 'WRONG_GATE' | 'RATE_LIMIT' | 'DEVICE_ERROR' | 'UNKNOWN' | null;
+  error_code: string | null;
   ip_address: string | null;
+  access_type?: 'pin' | 'request' | 'admin' | null;
+  granted_by?: string | null; // email of the admin who approved the PIN/request or opened the gate
+}
+
+/** Gate access request - a visitor at the gate asks the admin to open it; expires after 30 minutes */
+export interface GateAccessRequest {
+  id: string; // UUID
+  gate_id: string;
+  status: 'pending' | 'approved' | 'declined';
+  created_at: string;
+  expires_at: string;
+  decided_at?: string | null;
 }
 
 /** Admin notification for visitor requests */

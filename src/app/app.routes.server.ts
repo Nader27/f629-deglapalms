@@ -6,6 +6,10 @@ export const serverRoutes: ServerRoute[] = [
     path: 'gate/:id',
     renderMode: RenderMode.Server
   },
+  {
+    path: 'scan',
+    renderMode: RenderMode.Client
+  },
   // All other routes can be prerendered
   {
     path: '**',

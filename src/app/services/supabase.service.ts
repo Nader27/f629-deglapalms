@@ -4,11 +4,20 @@ import { environment } from '../../environments/environment';
 import { Apartment, GateCard, ResidentInfoApproval, StaffRole, normalizeApartmentNumber, normalizeGateCardId } from '../models/building';
 import { AppSettings, DEFAULT_SETTINGS } from '../models/settings';
 import { PaymentCollection, isFullyPaid, normalizeCollection } from '../models/payments';
-import { Gate, VisitorInvitation, GateAccessLog, CreateVisitorInvitationRequest, ApproveInvitationRequest } from '../models/visitor-access';
+import { Gate, VisitorInvitation, GateAccessLog, GateAccessRequest, CreateVisitorInvitationRequest, ApproveInvitationRequest } from '../models/visitor-access';
 import { SessionService } from './session.service';
 
 const GATE_CARD_COLUMNS = 'id, card_id, apt_number, staff_role, is_blocked, created_at';
+const GATE_ACCESS_REQUEST_COLUMNS = 'id, gate_id, status, created_at, expires_at, decided_at';
 const COLLECTION_COLUMNS = 'id, name_en, name_ar, amount, is_active';
+
+export interface GateWebhookStatus {
+    gate_id: string;
+    name: string;
+    configured: boolean;
+    url: string | null;
+    secret_configured: boolean;
+}
 
 export interface Transaction {
     id?: string;
@@ -85,6 +94,12 @@ export class SupabaseService {
     // --- Apartments ---
     async getApartments(): Promise<Apartment[]> {
         const { data, error } = await this.client.from('apartments').select('*');
+        if (error) throw error;
+        return data ?? [];
+    }
+
+    async getApartmentPhones(): Promise<{ apt_number: string; resident_phone: string | null; owner_phone: string | null }[]> {
+        const { data, error } = await this.client.from('apartments').select('apt_number, resident_phone, owner_phone');
         if (error) throw error;
         return data ?? [];
     }
@@ -208,6 +223,59 @@ export class SupabaseService {
         return { ...DEFAULT_SETTINGS, ...data![0] };
     }
 
+    async getGateAccessTimeout(): Promise<number> {
+        const { data } = await this.client.from('app_settings').select('gate_access_timeout_minutes').eq('id', true).maybeSingle();
+        return data?.gate_access_timeout_minutes ?? 30;
+    }
+
+    async setGateAccessTimeout(minutes: number): Promise<number> {
+        const { data, error } = await this.client
+            .from('app_settings')
+            .update({ gate_access_timeout_minutes: minutes })
+            .eq('id', true)
+            .select('gate_access_timeout_minutes')
+            .single();
+        if (error) throw error;
+        return data.gate_access_timeout_minutes;
+    }
+
+    async getGateWebhookStatus(): Promise<GateWebhookStatus[]> {
+        const { data: { session } } = await this.client.auth.getSession();
+        const res = await fetch('/api/admin/gate-webhooks', {
+            headers: { Authorization: `Bearer ${session?.access_token ?? ''}` },
+        });
+        if (!res.ok) throw new Error(`Webhook status request failed (${res.status})`);
+        return (await res.json()).data as GateWebhookStatus[];
+    }
+
+    async adminOpenGate(gateId: string): Promise<void> {
+        const { data: { session } } = await this.client.auth.getSession();
+        const res = await fetch(`/api/admin/gates/${encodeURIComponent(gateId)}/open`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${session?.access_token ?? ''}` },
+        });
+        if (!res.ok) {
+            const body = await res.json().catch(() => ({}));
+            throw new Error(body.error ?? `Open gate failed (${res.status})`);
+        }
+    }
+
+    async getGateSupportWhatsapp(): Promise<string> {
+        const { data } = await this.client.from('app_settings').select('gate_support_whatsapp').eq('id', true).maybeSingle();
+        return data?.gate_support_whatsapp ?? '';
+    }
+
+    async setGateSupportWhatsapp(value: string): Promise<string> {
+        const { data, error } = await this.client
+            .from('app_settings')
+            .update({ gate_support_whatsapp: value.trim() || null })
+            .eq('id', true)
+            .select('gate_support_whatsapp')
+            .single();
+        if (error) throw error;
+        return data.gate_support_whatsapp ?? '';
+    }
+
     // --- Payment collections ---
     async getPaymentCollections(): Promise<PaymentCollection[]> {
         const { data, error } = await this.client
@@ -250,23 +318,22 @@ export class SupabaseService {
     }
 
     async createVisitorInvitation(request: CreateVisitorInvitationRequest): Promise<VisitorInvitation> {
-        const { data, error } = await this.client
-            .from('visitor_invitations')
-            .insert({
-                apartment_number: request.apartment_number,
-                visitor_name: request.visitor_name,
-                gate_id: request.gate_id,
-                date_from: request.date_from,
-                date_to: request.date_to,
-                max_entries: request.max_entries,
-                entries_used: 0,
-                status: 'pending',
-                created_by: (await this.getUser())?.id,
-            })
-            .select('id, apartment_number, visitor_name, gate_id, pin_code, date_from, date_to, max_entries, entries_used, status, created_at, created_by, reviewed_at, reviewed_by, decline_reason')
-            .single();
+        // Residents are anonymous and cannot read pending rows back, so the id is generated here
+        const row = {
+            id: crypto.randomUUID(),
+            apartment_number: request.apartment_number,
+            visitor_name: request.visitor_name,
+            gate_id: request.gate_id,
+            date_from: request.date_from,
+            date_to: request.date_to,
+            max_entries: request.max_entries,
+            entries_used: 0,
+            status: 'pending' as const,
+            created_by: (await this.getUser())?.id ?? null,
+        };
+        const { error } = await this.client.from('visitor_invitations').insert(row);
         if (error) throw error;
-        return data as VisitorInvitation;
+        return { ...row, pin_code: null, created_at: new Date().toISOString() } as unknown as VisitorInvitation;
     }
 
     async getVisitorInvitations(status?: string): Promise<VisitorInvitation[]> {
@@ -281,8 +348,84 @@ export class SupabaseService {
         return (data ?? []) as VisitorInvitation[];
     }
 
+    // --- Gate access requests (visitor asks the admin to open the gate; valid for 30 minutes) ---
+    async createGateAccessRequest(gateId: string): Promise<GateAccessRequest> {
+        const { data, error } = await this.client
+            .from('gate_access_requests')
+            .insert({ gate_id: gateId, status: 'pending' })
+            .select(GATE_ACCESS_REQUEST_COLUMNS)
+            .single();
+        if (error) throw error;
+        return data as GateAccessRequest;
+    }
+
+    async getGateAccessRequest(id: string): Promise<GateAccessRequest | null> {
+        const { data, error } = await this.client
+            .from('gate_access_requests')
+            .select(GATE_ACCESS_REQUEST_COLUMNS)
+            .eq('id', id)
+            .maybeSingle();
+        if (error) throw error;
+        return (data ?? null) as GateAccessRequest | null;
+    }
+
+    async getPendingGateAccessRequests(): Promise<GateAccessRequest[]> {
+        const { data, error } = await this.client
+            .from('gate_access_requests')
+            .select(GATE_ACCESS_REQUEST_COLUMNS)
+            .eq('status', 'pending')
+            .gt('expires_at', new Date().toISOString())
+            .order('created_at', { ascending: false });
+        if (error) throw error;
+        return (data ?? []) as GateAccessRequest[];
+    }
+
+    async decideGateAccessRequest(id: string, status: 'approved' | 'declined'): Promise<GateAccessRequest> {
+        const user = await this.getUser();
+        const { data, error } = await this.client
+            .from('gate_access_requests')
+            .update({ status, decided_at: new Date().toISOString(), decided_by: user?.id, decided_by_email: user?.email ?? null })
+            .eq('id', id)
+            .eq('status', 'pending')
+            .gt('expires_at', new Date().toISOString())
+            .select(GATE_ACCESS_REQUEST_COLUMNS)
+            .single();
+        if (error) throw error;
+        return data as GateAccessRequest;
+    }
+
     async getPendingVisitorInvitations(): Promise<VisitorInvitation[]> {
         return this.getVisitorInvitations('pending');
+    }
+
+    async createApprovedVisitorPin(request: CreateVisitorInvitationRequest): Promise<VisitorInvitation> {
+        const user = await this.getUser();
+        // PINs are unique; retry on the rare collision
+        for (let attempt = 0; attempt < 5; attempt++) {
+            const pin = String(Math.floor(Math.random() * 1_000_000)).padStart(6, '0');
+            const { data, error } = await this.client
+                .from('visitor_invitations')
+                .insert({
+                    ...request,
+                    entries_used: 0,
+                    status: 'approved',
+                    pin_code: pin,
+                    created_by: user?.id,
+                    reviewed_at: new Date().toISOString(),
+                    reviewed_by: user?.id,
+                    reviewed_by_email: user?.email ?? null,
+                })
+                .select('id, apartment_number, visitor_name, gate_id, pin_code, date_from, date_to, max_entries, entries_used, status, created_at, created_by, reviewed_at, reviewed_by, decline_reason')
+                .single();
+            if (!error) return data as VisitorInvitation;
+            if (error.code !== '23505') throw error;
+        }
+        throw new Error('Could not generate a unique PIN');
+    }
+
+    async updateVisitorInvitation(id: string, fields: CreateVisitorInvitationRequest): Promise<void> {
+        const { error } = await this.client.from('visitor_invitations').update(fields).eq('id', id);
+        if (error) throw error;
     }
 
     async approveVisitorInvitation(request: ApproveInvitationRequest, pinCode: string): Promise<VisitorInvitation> {
@@ -294,6 +437,7 @@ export class SupabaseService {
                 pin_code: pinCode,
                 reviewed_at: new Date().toISOString(),
                 reviewed_by: user?.id,
+                reviewed_by_email: user?.email ?? null,
             })
             .eq('id', request.id)
             .select('id, apartment_number, visitor_name, gate_id, pin_code, date_from, date_to, max_entries, entries_used, status, created_at, created_by, reviewed_at, reviewed_by, decline_reason')
@@ -311,6 +455,7 @@ export class SupabaseService {
                 decline_reason: reason,
                 reviewed_at: new Date().toISOString(),
                 reviewed_by: user?.id,
+                reviewed_by_email: user?.email ?? null,
             })
             .eq('id', id)
             .select('id, apartment_number, visitor_name, gate_id, pin_code, date_from, date_to, max_entries, entries_used, status, created_at, created_by, reviewed_at, reviewed_by, decline_reason')
@@ -331,20 +476,14 @@ export class SupabaseService {
     }
 
     async incrementVisitorInvitationUsage(invitationId: string): Promise<VisitorInvitation> {
-        const { data: current, error: fetchError } = await this.client
-            .from('visitor_invitations')
-            .select('entries_used')
-            .eq('id', invitationId)
-            .single();
-        if (fetchError) throw fetchError;
+        const { data: used, error: rpcError } = await this.client.rpc('consume_visitor_invitation', { p_id: invitationId });
+        if (rpcError) throw rpcError;
+        if (used === null) throw new Error('Invitation is not usable');
 
         const { data, error } = await this.client
             .from('visitor_invitations')
-            .update({
-                entries_used: (current?.entries_used || 0) + 1,
-            })
-            .eq('id', invitationId)
             .select('id, apartment_number, visitor_name, gate_id, pin_code, date_from, date_to, max_entries, entries_used, status, created_at, created_by, reviewed_at, reviewed_by, decline_reason')
+            .eq('id', invitationId)
             .single();
         if (error) throw error;
         return data as VisitorInvitation;
@@ -373,7 +512,7 @@ export class SupabaseService {
     async getGateAccessLogs(gateId: string, limit: number = 100): Promise<GateAccessLog[]> {
         const { data, error } = await this.client
             .from('gate_access_logs')
-            .select('id, gate_id, source_id, apartment_number, visitor_name, pin_code, accessed_at, success, error_message, error_code, ip_address')
+            .select('id, gate_id, source_id, apartment_number, visitor_name, pin_code, accessed_at, success, error_message, error_code, ip_address, access_type, granted_by')
             .eq('gate_id', gateId)
             .order('accessed_at', { ascending: false })
             .limit(limit);
@@ -490,9 +629,7 @@ export class SupabaseService {
                     schema: 'public',
                     table: 'visitor_invitations',
                 },
-                (payload) => {
-                    console.log('Visitor invitation change:', payload);
-                }
+                () => {}
             )
             .subscribe();
     }
@@ -512,9 +649,7 @@ export class SupabaseService {
                     table: 'visitor_invitations',
                     filter: 'status=eq.pending',
                 },
-                (payload) => {
-                    console.log('New approval request:', payload);
-                }
+                () => {}
             )
             .subscribe();
     }
@@ -533,9 +668,7 @@ export class SupabaseService {
                     table: 'gate_access_logs',
                     filter: gateId ? `gate_id=eq.${gateId}` : undefined,
                 },
-                (payload) => {
-                    console.log('Gate access log:', payload);
-                }
+                () => {}
             )
             .subscribe();
         return channel;

@@ -1,4 +1,4 @@
-import { Component, Input } from '@angular/core';
+import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
 export type AccessStatus = 'loading' | 'success' | 'error' | 'pending_approval';
@@ -28,11 +28,13 @@ export type AccessStatus = 'loading' | 'success' | 'error' | 'pending_approval';
           <h3 class="text-2xl font-bold text-emerald-600">Gate Opened!</h3>
           <p class="text-gray-600">{{ gateName }}</p>
           <p class="text-sm text-gray-500">{{ timestamp | date: 'short' }}</p>
-          <div class="pt-4">
-            <p class="text-sm text-gray-600">Redirecting in {{ countdownSeconds }}s...</p>
-            <div class="mt-4 w-full bg-gray-200 rounded-full h-2">
-              <div class="bg-emerald-600 h-2 rounded-full transition-all" [style.width.%]="(countdownSeconds / 5) * 100"></div>
-            </div>
+          <div class="pt-2">
+            <button
+              (click)="closed.emit()"
+              class="w-full px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition font-medium"
+            >
+              Close
+            </button>
           </div>
         </div>
 
@@ -51,10 +53,10 @@ export type AccessStatus = 'loading' | 'success' | 'error' | 'pending_approval';
           </div>
 
           <button
-            (click)="onDismiss()"
+            (click)="closed.emit()"
             class="w-full px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition font-medium"
           >
-            Try Again
+            Close
           </button>
         </div>
 
@@ -92,7 +94,5 @@ export class AccessStatusComponent {
   @Input() timestamp: Date | null = null;
   @Input() countdownSeconds = 5;
 
-  onDismiss() {
-    // Parent component will handle dismissal
-  }
+  @Output() closed = new EventEmitter<void>();
 }
