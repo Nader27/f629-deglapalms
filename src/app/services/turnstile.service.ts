@@ -43,7 +43,7 @@ export class TurnstileService {
     await this.loadScript();
     return new Promise<string>((resolve, reject) => {
       const container = document.createElement('div');
-      container.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9999';
+      container.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9999;box-shadow:0 10px 40px rgba(0,0,0,.35);border-radius:8px';
       document.body.appendChild(container);
       let widgetId = '';
       const finish = (action: () => void) => {
