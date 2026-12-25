@@ -109,3 +109,9 @@ export interface GateAccessAttemptResponse {
   gate_name?: string;
   webhook_sent?: boolean;
 }
+
+/** 6-digit PIN from the crypto RNG (Math.random is predictable). */
+export function generatePin(): string {
+  const [n] = crypto.getRandomValues(new Uint32Array(1));
+  return String(n % 1_000_000).padStart(6, '0');
+}

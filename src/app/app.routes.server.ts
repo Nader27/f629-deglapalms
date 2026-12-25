@@ -10,6 +10,11 @@ export const serverRoutes: ServerRoute[] = [
     path: 'scan',
     renderMode: RenderMode.Client
   },
+  // Admin pages depend on the browser-only login session, so they are never rendered on the server.
+  {
+    path: 'admin/**',
+    renderMode: RenderMode.Client
+  },
   // All other routes can be prerendered
   {
     path: '**',

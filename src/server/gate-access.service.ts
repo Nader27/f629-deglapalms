@@ -166,6 +166,15 @@ class GateAccessServiceBackend {
         };
       }
 
+      // 1b. Shared lockout from the database (works across serverless instances and rotating IPs)
+      if (await this.isBlockedInDatabase(gate_id, ip_address)) {
+        return {
+          success: false,
+          errorCode: 'RATE_LIMITED',
+          error: 'Too many failed attempts. Please try again later.'
+        };
+      }
+
       // 2. Validate PIN format
       if (!/^\d{6}$/.test(pin_code)) {
         this.recordFailedAttempt(rateLimitKey);
@@ -535,6 +544,16 @@ class GateAccessServiceBackend {
       if (error) console.error('Error logging access:', error);
     } catch (error) {
       console.error('Error logging access:', error);
+    }
+  }
+
+  /** Fails open if the function is missing so a deployment without the SQL update keeps working. */
+  private async isBlockedInDatabase(gateId: string, ip?: string): Promise<boolean> {
+    try {
+      const { data, error } = await this.supabase.rpc('pin_attempts_blocked', { p_gate_id: gateId, p_ip: ip ?? '' });
+      return !error && data === true;
+    } catch {
+      return false;
     }
   }
 

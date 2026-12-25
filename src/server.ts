@@ -13,8 +13,19 @@ const browserDistFolder = join(import.meta.dirname, '../browser');
 const app = express();
 const angularApp = new AngularNodeAppEngine();
 
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(), microphone=()');
+  next();
+});
+
 // The same handlers are exposed as Vercel functions in /api (see docs/GATE-SYSTEM.md).
-app.use('/api', express.json());
+app.use('/api', express.json({ limit: '10kb' }));
 
 app.post('/api/gate-access', async (req, res): Promise<void> => {
   const result = await handleGateAccess(req.body, req.ip || 'unknown');
@@ -22,7 +33,7 @@ app.post('/api/gate-access', async (req, res): Promise<void> => {
 });
 
 app.post('/api/push-notify', async (req, res): Promise<void> => {
-  const result = await handlePushNotify(req.body);
+  const result = await handlePushNotify(req.body, req.ip || 'unknown');
   res.status(result.status).json(result.body);
 });
 

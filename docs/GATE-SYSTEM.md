@@ -40,3 +40,8 @@ Realtime notifications only work while the admin page is open in the foreground 
 Env vars: VAPID_PUBLIC_KEY (build time and runtime), VAPID_PRIVATE_KEY (runtime), optional VAPID_SUBJECT (e.g. mailto:you@example.com). Generate keys with 
 px web-push generate-vapid-keys.
 
+
+## Abuse protection
+- PIN endpoint: per-IP request limit (20/min, per instance), plus a database lockout (pin_attempts_blocked: 5 failures per IP or 20 per gate in 15 min). PINs come from the crypto RNG.
+- Anonymous inserts are throttled by triggers (limit_anonymous_gate_requests, limit_anonymous_invitations): one pending request per gate per 2 min, 30 requests/hour, 5 pending invitations per apartment, 60 invitations/hour, bounded name/dates/entries. Admins are exempt.
+- /api/push-notify is limited to 10 requests/min per IP; API bodies are capped at 10 kB; the Express server sets security headers. Admin routes are client-rendered only.

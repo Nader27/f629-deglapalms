@@ -4,7 +4,7 @@ import { environment } from '../../environments/environment';
 import { Apartment, GateCard, ResidentInfoApproval, StaffRole, normalizeApartmentNumber, normalizeGateCardId } from '../models/building';
 import { AppSettings, DEFAULT_SETTINGS } from '../models/settings';
 import { PaymentCollection, isFullyPaid, normalizeCollection } from '../models/payments';
-import { Gate, VisitorInvitation, GateAccessLog, GateAccessRequest, CreateVisitorInvitationRequest, ApproveInvitationRequest } from '../models/visitor-access';
+import { Gate, VisitorInvitation, GateAccessLog, GateAccessRequest, CreateVisitorInvitationRequest, ApproveInvitationRequest, generatePin } from '../models/visitor-access';
 import { SessionService } from './session.service';
 
 const GATE_CARD_COLUMNS = 'id, card_id, apt_number, staff_role, is_blocked, created_at';
@@ -60,6 +60,10 @@ export class SupabaseService {
         if (savedSession) {
             await this.client.auth.setSession(savedSession);
         }
+        // Keep the stored copy current: refresh tokens rotate, so a stale copy would force a re-login.
+        this.client.auth.onAuthStateChange((event, session) => {
+            if (event === 'TOKEN_REFRESHED' && session) this.sessionService?.saveSession(session);
+        });
     }
 
     // --- Auth ---
@@ -421,7 +425,7 @@ export class SupabaseService {
         const user = await this.getUser();
         // PINs are unique; retry on the rare collision
         for (let attempt = 0; attempt < 5; attempt++) {
-            const pin = String(Math.floor(Math.random() * 1_000_000)).padStart(6, '0');
+            const pin = generatePin();
             const { data, error } = await this.client
                 .from('visitor_invitations')
                 .insert({

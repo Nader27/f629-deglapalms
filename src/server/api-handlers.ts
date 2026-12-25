@@ -10,6 +10,20 @@ export interface ApiResult {
 
 const INTERNAL_ERROR: ApiResult = { status: 500, body: { success: false, error: 'Internal server error' } };
 const UNAUTHORIZED: ApiResult = { status: 401, body: { success: false, error: 'Unauthorized' } };
+const TOO_MANY: ApiResult = { status: 429, body: { success: false, errorCode: 'RATE_LIMITED', error: 'Too many requests. Please try again later.' } };
+
+const hits = new Map<string, number[]>();
+
+/** Best-effort sliding window per instance; the database enforces the limits that must hold across instances. */
+function tooManyRequests(bucket: string, ip: string, max: number, windowMs: number): boolean {
+  const key = `${bucket}:${ip}`;
+  const now = Date.now();
+  const recent = (hits.get(key) ?? []).filter(t => now - t < windowMs);
+  recent.push(now);
+  hits.set(key, recent);
+  if (hits.size > 5000) for (const [k, v] of hits) if (!v.some(t => now - t < windowMs)) hits.delete(k);
+  return recent.length > max;
+}
 
 export function bearerToken(authorization: string | undefined): string {
   return (authorization ?? '').replace(/^Bearer\s+/i, '');
@@ -18,8 +32,9 @@ export function bearerToken(authorization: string | undefined): string {
 /** PIN entry: the frontend only sends gate_id and pin_code; device webhooks stay server-side. */
 export async function handleGateAccess(body: { gate_id?: string; pin_code?: string } | undefined, ipAddress: string): Promise<ApiResult> {
   try {
+    if (tooManyRequests('pin', ipAddress, 20, 60_000)) return TOO_MANY;
     const { gate_id, pin_code } = body ?? {};
-    if (!gate_id || !pin_code) {
+    if (!gate_id || typeof gate_id !== 'string' || typeof pin_code !== 'string' || !pin_code) {
       return { status: 400, body: { success: false, error: 'Missing required fields: gate_id, pin_code' } };
     }
     if (!isKnownGateId(gate_id)) {
@@ -44,8 +59,9 @@ export async function handleGateAccess(body: { gate_id?: string; pin_code?: stri
 }
 
 /** Web Push to the admin devices for a just-created pending request. */
-export async function handlePushNotify(body: { kind?: unknown; ref?: unknown } | undefined): Promise<ApiResult> {
+export async function handlePushNotify(body: { kind?: unknown; ref?: unknown } | undefined, ipAddress = 'unknown'): Promise<ApiResult> {
   try {
+    if (tooManyRequests('push', ipAddress, 10, 60_000)) return TOO_MANY;
     const { kind, ref } = body ?? {};
     if (!isPushKind(kind) || typeof ref !== 'string' || !ref || ref.length > 64) {
       return { status: 400, body: { success: false, error: 'Invalid push request' } };

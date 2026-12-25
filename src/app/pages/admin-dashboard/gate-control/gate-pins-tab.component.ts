@@ -1,7 +1,7 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { SupabaseService } from '../../../services/supabase.service';
-import { VisitorInvitation } from '../../../models/visitor-access';
+import { VisitorInvitation, generatePin } from '../../../models/visitor-access';
 import { generateBuildingLayout } from '../../../models/building';
 import { GATES, gateName } from '../../../models/gates';
 import { PinFilter, gateBaseUrl, matchesPinFilter, pinState } from './gate-utils';
@@ -402,7 +402,7 @@ export class GatePinsTabComponent implements OnInit {
     try {
       // PINs are unique; retry on the rare collision
       for (let attempt = 0; attempt < 5; attempt++) {
-        const pin = String(Math.floor(Math.random() * 1_000_000)).padStart(6, '0');
+        const pin = generatePin();
         try {
           await this.supabaseService.approveVisitorInvitation({ id: inv.id }, pin);
           this.pinNotice.set(`Approved ${inv.visitor_name}. PIN: ${pin}`);
