@@ -152,6 +152,7 @@ export class SupabaseService {
             .from('resident_info_approvals')
             .upsert(approval, { onConflict: 'apt_number' });
         if (error) throw error;
+        this.pushNotify('residents', approval.apt_number);
         return approval;
     }
 
@@ -333,6 +334,7 @@ export class SupabaseService {
         };
         const { error } = await this.client.from('visitor_invitations').insert(row);
         if (error) throw error;
+        this.pushNotify('visitors', row.id);
         return { ...row, pin_code: null, created_at: new Date().toISOString() } as unknown as VisitorInvitation;
     }
 
@@ -356,7 +358,24 @@ export class SupabaseService {
             .select(GATE_ACCESS_REQUEST_COLUMNS)
             .single();
         if (error) throw error;
+        this.pushNotify('access', (data as GateAccessRequest).id);
         return data as GateAccessRequest;
+    }
+
+    // --- Web Push: admin devices subscribe; the server pushes when a request is created ---
+    async savePushSubscription(sub: { endpoint: string; p256dh: string; auth: string }) {
+        const { error } = await this.client.from('push_subscriptions').upsert(sub, { onConflict: 'endpoint' });
+        if (error) throw error;
+    }
+
+    /** Fire-and-forget: the in-page realtime notification still covers foreground admins. */
+    private pushNotify(kind: 'access' | 'visitors' | 'residents', ref: string) {
+        if (typeof fetch === 'undefined') return;
+        fetch('/api/push-notify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ kind, ref }),
+        }).catch(() => undefined);
     }
 
     async getGateAccessRequest(id: string): Promise<GateAccessRequest | null> {

@@ -32,3 +32,11 @@ Configured at build time by `scripts/set-env.mjs` from the `GATE_DEVICE_CONFIG` 
 ## Audit log
 
 Every PIN, request and admin open is written to `gate_access_logs` (who, gate, result, error, approver). The Audit Logs tab loads the latest 200 with `getAllGateAccessLogs`.
+
+## Web Push (background notifications)
+
+Realtime notifications only work while the admin page is open in the foreground (Android freezes background tabs). For background delivery, admin devices subscribe to Web Push (NotificationService.subscribeToPush, stored in push_subscriptions). When a request is created, the client calls POST /api/push-notify (src/server/push.service.ts, Express route + pi/push-notify.ts), which pushes via web-push only while a fresh pending request exists (list_push_subscriptions RPC). The service worker public/notification-sw.js shows the notification when no page is visible.
+
+Env vars: VAPID_PUBLIC_KEY (build time and runtime), VAPID_PRIVATE_KEY (runtime), optional VAPID_SUBJECT (e.g. mailto:you@example.com). Generate keys with 
+px web-push generate-vapid-keys.
+

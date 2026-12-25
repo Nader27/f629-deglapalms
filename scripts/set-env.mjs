@@ -55,6 +55,7 @@ const content = `export const environment = {
   pin: '${pin}',
   gate_device_config: ${JSON.stringify(gateDeviceConfig, null, 2)},
   webhook_secret: '${webhookSecret}',
+  vapid_public_key: '${process.env['VAPID_PUBLIC_KEY'] ?? ''}',
 };
 `;
 

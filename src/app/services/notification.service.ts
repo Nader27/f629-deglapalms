@@ -4,8 +4,14 @@ import { RealtimeChannel } from '@supabase/supabase-js';
 import { ResidentInfoApproval } from '../models/building';
 import { gateName as gateLabel } from '../models/gates';
 import { VisitorInvitation } from '../models/visitor-access';
+import { environment } from '../../environments/environment';
 
 export type NotificationSection = 'access' | 'visitors' | 'residents';
+
+function urlBase64ToBytes(value: string): Uint8Array<ArrayBuffer> {
+  const base64 = (value + '='.repeat((4 - (value.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+}
 
 @Injectable({ providedIn: 'root' })
 export class NotificationService {
@@ -26,16 +32,36 @@ export class NotificationService {
     void this.registerWorker();
 
     if (Notification.permission === 'granted') {
+      void this.subscribeToPush();
       return true;
     }
 
     if (Notification.permission !== 'denied' && !this.notificationPermissionRequested) {
       this.notificationPermissionRequested = true;
       const permission = await Notification.requestPermission();
+      if (permission === 'granted') void this.subscribeToPush();
       return permission === 'granted';
     }
 
     return false;
+  }
+
+  /** Registers this device for Web Push so admins are notified even when Chrome is closed or in the background. */
+  async subscribeToPush(): Promise<void> {
+    const publicKey = (environment as { vapid_public_key?: string }).vapid_public_key;
+    if (!publicKey) return;
+    try {
+      const registration = await this.registerWorker();
+      if (!registration || !('pushManager' in registration)) return;
+      const subscription =
+        (await registration.pushManager.getSubscription()) ??
+        (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToBytes(publicKey) }));
+      const json = subscription.toJSON();
+      if (!json.endpoint || !json.keys) return;
+      await this.supabase.savePushSubscription({ endpoint: json.endpoint, p256dh: json.keys['p256dh'], auth: json.keys['auth'] });
+    } catch (error) {
+      console.error('[NotificationService] Push subscription failed:', error);
+    }
   }
 
   private workerRegistration: Promise<ServiceWorkerRegistration | null> | null = null;

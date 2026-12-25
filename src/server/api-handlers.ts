@@ -1,5 +1,6 @@
 import { gateAccessService } from './gate-access.service';
 import { isKnownGateId } from '../app/models/gates';
+import { isPushKind, sendPush } from './push.service';
 
 /** Framework-agnostic API logic shared by the Express server (src/server.ts) and the Vercel functions (api/). */
 export interface ApiResult {
@@ -38,6 +39,21 @@ export async function handleGateAccess(body: { gate_id?: string; pin_code?: stri
     return { status: 403, body: { success: false, errorCode: result.errorCode, error: result.error } };
   } catch (error) {
     console.error('Error attempting gate access:', error);
+    return INTERNAL_ERROR;
+  }
+}
+
+/** Web Push to the admin devices for a just-created pending request. */
+export async function handlePushNotify(body: { kind?: unknown; ref?: unknown } | undefined): Promise<ApiResult> {
+  try {
+    const { kind, ref } = body ?? {};
+    if (!isPushKind(kind) || typeof ref !== 'string' || !ref || ref.length > 64) {
+      return { status: 400, body: { success: false, error: 'Invalid push request' } };
+    }
+    const delivered = await sendPush(kind, ref);
+    return { status: 200, body: { success: true, delivered } };
+  } catch (error) {
+    console.error('Error sending push notification:', error);
     return INTERNAL_ERROR;
   }
 }

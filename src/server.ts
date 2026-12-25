@@ -6,7 +6,7 @@ import {
 } from '@angular/ssr/node';
 import express from 'express';
 import { join } from 'node:path';
-import { bearerToken, handleAdminOpen, handleGateAccess, handleOpenRequest, handleWebhookStatus } from './server/api-handlers';
+import { bearerToken, handleAdminOpen, handleGateAccess, handleOpenRequest, handlePushNotify, handleWebhookStatus } from './server/api-handlers';
 
 const browserDistFolder = join(import.meta.dirname, '../browser');
 
@@ -18,6 +18,11 @@ app.use('/api', express.json());
 
 app.post('/api/gate-access', async (req, res): Promise<void> => {
   const result = await handleGateAccess(req.body, req.ip || 'unknown');
+  res.status(result.status).json(result.body);
+});
+
+app.post('/api/push-notify', async (req, res): Promise<void> => {
+  const result = await handlePushNotify(req.body);
   res.status(result.status).json(result.body);
 });
 
