@@ -1,12 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
-import * as webpushModule from 'web-push';
+import type * as WebPush from 'web-push';
 import { environment } from '../environments/environment';
 import { gateName } from '../app/models/gates';
 
 export type PushKind = 'access' | 'visitors' | 'residents';
 
-// CJS package: depending on the bundler the API is on the namespace or on `default`.
-const webpush = (webpushModule as unknown as { default?: typeof webpushModule }).default ?? webpushModule;
+// web-push v4 is ESM-only; the Vercel functions compile to CJS, so it must be loaded with a dynamic import (and lazily,
+// so a load failure can never break the gate endpoints that share this module graph).
+const loadWebPush = () => import('web-push') as Promise<typeof WebPush>;
 
 interface StoredSubscription {
   endpoint: string;
@@ -50,6 +51,7 @@ export async function sendPush(kind: PushKind, ref: string): Promise<number> {
   const subscriptions = (data ?? []) as StoredSubscription[];
   if (!subscriptions.length) return 0;
 
+  const webpush = await loadWebPush();
   webpush.setVapidDetails(process.env['VAPID_SUBJECT'] || 'mailto:admin@example.com', publicKey, privateKey);
   const payload = JSON.stringify({ ...(await buildPayload(kind, ref)), section: kind, tag: `${kind}-${ref}` });
 
